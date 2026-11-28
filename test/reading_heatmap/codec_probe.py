@@ -61,25 +61,28 @@ int main(){
  BookReadingStats a;a.totalReadingSeconds=123456789;a.sessionCount=4;assert(a.save("/a.epub-cache"));
  put("/b.xtc-cache/stats_v5.bin",{5,0,0,255}); // truncated, never publish invented duration
  unsigned before=Storage.mutations;auto rows=RecentReadingStats::load();
- assert(rows.count==3 && rows.books[0].totalReadingSeconds==123456789);
- assert(rows.books[1].totalReadingSeconds==0 && rows.books[2].totalReadingSeconds==0 && Storage.mutations==before);
+ assert(rows.count==2 && rows.books[0].totalReadingSeconds==123456789);
+ assert(rows.books[1].totalReadingSeconds==0 && Storage.mutations==before);
  std::vector<uint8_t> legacy(11);legacy[0]=1;legacy[3]=60;put("/c.md-cache/stats.bin",legacy);
- before=Storage.mutations;rows=RecentReadingStats::load();assert(rows.books[2].totalReadingSeconds==60 && Storage.mutations==before);
+ before=Storage.mutations;rows=RecentReadingStats::load();assert(BookReadingStats::load("/c.md-cache",BookReadingStats::LoadMode::ReadOnly).totalReadingSeconds==60 && Storage.mutations==before);
  // Actual Activity entry must replace only the matching cache identity, including lower reset previews.
  for(uint32_t persisted:{0u,100u})for(uint32_t preview:{0u,20u,1000u,UINT32_MAX}){
-  BookReadingStats disk;disk.totalReadingSeconds=persisted;assert(disk.save("/a.epub-cache"));
+  BookReadingStats disk;disk.totalReadingSeconds=persisted;disk.startDate={2024,1,1};assert(disk.save("/a.epub-cache"));
   for(const auto& cache:{std::string("/a.epub-cache"),std::string("/different-cache"),std::string()}){
    auto original=RECENT_BOOKS.books;unsigned writes=Storage.mutations;
    for(bool aggregate:{false,true}){
    GfxRenderer renderer;MappedInputManager input;GlobalReadingStats global;
-   BookReadingStats live;live.totalReadingSeconds=preview;live.totalPagesTurned=123;live.sessionCount=7;
+   BookReadingStats live;live.totalReadingSeconds=preview;live.startDate={2024,2,28};live.isCompleted=true;live.finishedDate={2024,3,1};live.totalPagesTurned=123;live.sessionCount=7;
    Entry activity=aggregate?Entry(renderer,input,"Live title",cache,live,0.375f,true,321,global,global,false)
                            :Entry(renderer,input,"Live title",cache,live,0.375f,true,321,global,false);
    activity.onEnter();
    assert(activity.progressPercent==0.375f && activity.stats.totalPagesTurned==123 && activity.stats.sessionCount==7);
    assert(activity.estimatedTimeLeftSeconds==321 && activity.showAllDevicesStats==aggregate);
    assert(activity.recentReadingStats.books[0].totalReadingSeconds==(cache=="/a.epub-cache"?preview:persisted));
-   assert(activity.recentReadingStats.books[1].totalReadingSeconds==0 && activity.recentReadingStats.books[2].totalReadingSeconds==60);
+   assert(activity.recentReadingStats.books[1].totalReadingSeconds==0);
+   assert(activity.recentReadingStats.books[0].startDate.month==(cache=="/a.epub-cache"?2:1));
+   assert(activity.recentReadingStats.activeCompleted==!cache.empty());
+   assert(cache.empty() || activity.recentReadingStats.activeFinishedDate.day==1);
    assert(activity.stats.totalReadingSeconds==preview && Storage.mutations==writes);
    for(size_t i=0;i<original.size();++i)assert(original[i].path==RECENT_BOOKS.books[i].path);
    }

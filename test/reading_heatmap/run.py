@@ -136,7 +136,7 @@ struct MappedInputManager {
 /*REAL_RELEASE_GUARD*/
 struct TouchHeaderBackButton {static int compactHeaderRect(GfxRenderer&){return 0;}static bool wasTapped(MappedInputManager& i,int){return i.header;}};
 namespace BookStatsTouchTarget {constexpr int PageIndicatorBase=100,DateFieldBase=10,DateFieldCount=6,DateAdjustUp=20,DateAdjustDown=21,DateSave=22,DateCancel=23,StartedDaysStat=1;}
-struct RecentReadingStats {int loaded=0; static RecentReadingStats load(const std::string& = "", const StatsDouble* = nullptr){return {1};}};
+struct RecentReadingStats {int loaded=0,snapshotValue=0; static RecentReadingStats load(const std::string& = "", const StatsDouble* stats = nullptr){return {1,stats?stats->value:0};}};
 struct Harness : Activity {
  RecentReadingStats recentReadingStats;
 '''+enum+r'''
@@ -221,7 +221,8 @@ int main(){
  assert(failedEdit.page==Harness::Page::EditDates && failedEdit.didChangeStats && failedEdit.exits==0);
  failedEdit.mappedInput.target=BookStatsTouchTarget::DateCancel;failedEdit.loop();
  assert(failedEdit.page==Harness::Page::PerBook && failedEdit.didChangeStats);
- assert(failedEdit.stats.value==9 && failedEdit.globalStats.value==10); // partial ack candidate must not roll back
+ assert(failedEdit.stats.value==9 && failedEdit.globalStats.value==10);
+ assert(failedEdit.recentReadingStats.snapshotValue==9); // partial ack candidate must not roll back
  failedEdit.globalStats.ack=true;failedEdit.mappedInput.target=-1;
  failedEdit.mappedInput.released=MappedInputManager::Button::Back;failedEdit.loop();
  assert(!failedEdit.didChangeStats && failedEdit.exits==1);

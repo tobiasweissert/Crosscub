@@ -10,6 +10,11 @@
 
 RecentReadingStats RecentReadingStats::load(const std::string& activeCachePath, const BookReadingStats* activeStats) {
   RecentReadingStats out;
+  if (activeStats && !activeCachePath.empty()) {
+    out.activeCachePath = activeCachePath;
+    out.activeCompleted = activeStats->isCompleted;
+    out.activeFinishedDate = activeStats->finishedDate;
+  }
   for (const auto& recent : RECENT_BOOKS.readOnlySnapshot()) {
     if (recent.path.empty() || !Storage.exists(recent.path.c_str())) continue;
     bool duplicate = false;
@@ -38,11 +43,14 @@ RecentReadingStats RecentReadingStats::load(const std::string& activeCachePath, 
         }
       }
     }
-    book.totalReadingSeconds = BookReadingStats::load(cache, BookReadingStats::LoadMode::ReadOnly).totalReadingSeconds;
+    const auto saved = BookReadingStats::load(cache, BookReadingStats::LoadMode::ReadOnly);
+    book.totalReadingSeconds = saved.totalReadingSeconds;
+    book.startDate = saved.startDate;
     // The reader already supplies its lifetime preview, including accepted live time.
     // Replace, never add/max: a reset preview can legitimately be lower than disk.
     if (activeStats && !activeCachePath.empty() && cache == activeCachePath) {
       book.totalReadingSeconds = activeStats->totalReadingSeconds;
+      book.startDate = activeStats->startDate;
     }
     if (out.count == out.books.size()) break;
   }

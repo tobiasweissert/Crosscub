@@ -124,6 +124,7 @@ void BookStatsActivity::finishDateEditing(const bool saveChanges) {
   }
 
   dateEditSnapshotValid = false;
+  recentReadingStats = RecentReadingStats::load(bookCachePath, &stats);
   page = Page::PerBook;
   requestUpdate();
 }

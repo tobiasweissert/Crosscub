@@ -94,7 +94,9 @@ constexpr const char* SYNCED_STATS_DIR = "/.crosspoint/synced_stats";
 constexpr uint8_t ESPNOW_CHANNEL = 1;
 constexpr uint8_t PROTOCOL_VERSION = 1;
 constexpr uint8_t MIN_STATS_BYTES = static_cast<uint8_t>(GlobalReadingStats::MIN_SUPPORTED_FILE_SIZE);
-constexpr uint8_t MAX_STATS_BYTES = static_cast<uint8_t>(GlobalReadingStats::CURRENT_FILE_SIZE);
+// ESP-NOW v1 has a one-byte length and transports the legacy v3 prefix only.
+// Dated local pages remain local; never silently narrow a v4 file size to uint8_t.
+constexpr uint8_t MAX_STATS_BYTES = static_cast<uint8_t>(GlobalReadingStats::LEGACY_FILE_SIZE_V3);
 constexpr uint8_t PACKET_HEADER_BYTES = 14;
 constexpr uint8_t MAX_DEVICE_NAME_BYTES = static_cast<uint8_t>(CrossPointSettings::MAX_DEVICE_NAME_LENGTH);
 constexpr uint32_t HELLO_INTERVAL_MS = 750;
@@ -141,7 +143,7 @@ bool isZeroMac(const std::array<uint8_t, 6>& mac) { return mac == std::array<uin
 
 bool isValidStatsPayload(const uint8_t* data, const uint8_t size) {
   return (size == MIN_STATS_BYTES && data[0] == 1) || (size == 17 && data[0] == 2) ||
-         (size == MAX_STATS_BYTES && data[0] == GlobalReadingStats::CURRENT_FILE_VERSION);
+         (size == MAX_STATS_BYTES && data[0] == 3);
 }
 
 bool ensureSyncedStatsDirectory() {
@@ -153,16 +155,22 @@ bool readSmallFile(const char* path, std::array<uint8_t, MAX_STATS_BYTES>& out, 
   FsFile file;
   if (!Storage.openFileForRead(LOG_TAG, path, file)) return false;
   const size_t fileSize = file.fileSize();
-  if (fileSize < MIN_STATS_BYTES || fileSize > MAX_STATS_BYTES) {
+  const bool localV4 = fileSize == GlobalReadingStats::CURRENT_FILE_SIZE;
+  if (fileSize < MIN_STATS_BYTES || (fileSize > MAX_STATS_BYTES && !localV4)) {
     file.close();
     return false;
   }
 
-  const int read = file.read(out.data(), fileSize);
+  const size_t wireSize = localV4 ? MAX_STATS_BYTES : fileSize;
+  const int read = file.read(out.data(), wireSize);
   file.close();
-  if (read != static_cast<int>(fileSize) || !isValidStatsPayload(out.data(), static_cast<uint8_t>(fileSize)))
-    return false;
-  outSize = static_cast<uint8_t>(fileSize);
+  if (read != static_cast<int>(wireSize)) return false;
+  if (localV4) {
+    if (out[0] != GlobalReadingStats::CURRENT_FILE_VERSION) return false;
+    out[0] = 3;
+  }
+  if (!isValidStatsPayload(out.data(), static_cast<uint8_t>(wireSize))) return false;
+  outSize = static_cast<uint8_t>(wireSize);
   return true;
 }
 

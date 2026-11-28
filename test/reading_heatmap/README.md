@@ -2,8 +2,8 @@
 
 `python3 test/crosscub/run_all.py --heatmap-only --output /absolute/evidence/path`
 runs the production calendar and extracted, unchanged Activity input methods in normal
-and ASan/UBSan modes. Both are also registered in `test/crosscub/CMakeLists.txt`.
-No network, dependency installation, migration or firmware build is involved.
+and ASan/UBSan modes, including the new Reading activity period suite. All four are registered in `test/crosscub/CMakeLists.txt`.
+No network, dependency installation or firmware build is involved. Migration is exercised only in synthetic host storage.
 
 The calendar model reads the existing 730-day Boolean bitset. It displays the last
 14 Monday-first calendar weeks including the current partial week. Future cells in
@@ -16,9 +16,9 @@ minutes/intensity field and the heatmap does not create one.
 
 The first page is Reading activity, followed by Per Book, This Device and optional
 All Devices. Both portrait and landscape show exactly one continuous calendar grid.
-Only a compact active-day count (or `No history`), small month/weekday labels and the
-native header precede the recent-book section; invalid clocks show `Set clock` but
-still allow recent-book totals below it. The section snapshots up to three unique,
+A compact active-day count (or `No history`), small month/weekday labels and the
+native header precede the year/month book/page summaries and recent-book section; invalid clocks show `Set clock` but
+still allow recent-book totals below it. The section snapshots up to two unique,
 existing paths from `RecentBooksStore` in its original order on Activity entry.
 `RecentReadingStats` uses EPUB/Markdown and XTC cache identities and the real
 `BookReadingStats` lifetime decoder with `LoadMode::ReadOnly`. TXT uses its own
@@ -29,14 +29,13 @@ when lower after reset); other books keep persisted totals. Nothing is added,
 reordered or saved, and progress/history are not repurposed as time.
 Cached thumbnails (including adaptive Home thumbnails, with a 48-file bounded
 read-only search in that book's cache) use native Bitmap rendering; missing/corrupt
-art uses `BaseTheme::drawCoverPlaceholder`. Both orientations use up to three
+art uses `BaseTheme::drawCoverPlaceholder`. Both orientations use up to two
 vertically stacked full-width rows, each with its cover on the left and a native
-ellipsized title plus untruncated lifetime total on the right. The 14 calendar
+ellipsized title plus lifetime hours and elapsed calendar days from start to today on the right. The 14 calendar
 columns span the available plot width after the weekday-label band; landscape
-uses rectangular cells to reserve space for all three rows and button hints.
+uses rectangular cells to reserve space for both book rows plus period summaries and button hints.
 Insufficient tiny bounds omit the chart/rows instead of drawing negative/out-of-screen rectangles.
-Missing/corrupt/zero-duration records show `No recorded time`, not a fabricated
-lifetime value. Recovery-only v5 stats are left intact and shown without a duration:
+Missing/corrupt/zero-duration records show `0.0 h`; missing/future starts and unavailable clocks show `-- days`, never hours divided by 24. Recovery-only v5 stats are left intact and shown with zero hours:
 the explicit codec mode disables repair, including when canonical exists but
 opening it fails. The ordinary default `load` still recovers `.tmp`/`.bak` files. The existing reader
 remains responsible for recovery. `codec_probe.py` executes the actual codec and
@@ -69,7 +68,15 @@ synthetic input and date-editor seams (they do not emulate the whole firmware).
 `render_probe.py` also executes the actual heatmap render function with synthetic
 font/SDK draw-call spies to assert one grid, cell bounds, compact non-overlapping
 labels and truthful empty/invalid states. It is run by the routine in both modes;
-it is not a screenshot or a substitute for the real-font SDL captures.
+it is not a screenshot. The period suite also runs `render_probe.py --packed-fonts`,
+linking the production EpdFont/EpdFontFamily/Utf8 and shipped Inter 8/10/12 cuts
+for actual regular-font text widths and line heights. It checks maximum counters,
+calendar spans and pairwise text bounds in 480x800 and 800x480. HAL, truncation,
+bitmap and drawing remain seams; this is not an SDL capture or physical-panel proof.
+The period suite additionally compiles the complete production GlobalReadingStats
+and ReadingActivityBooks translation units, plus accepted-forward EPUB, complete XTC
+forward-turn, nearby sync wire conversion, global merge and backup-read method bodies.
+See `test/reading_activity/README.md` for persistence and historical-data limitations.
 
 For full input qualification, supply an **already-built, source/hash-bound heatmap
 SDL launch fixture**, not an arbitrary historical simulator:
@@ -89,12 +96,12 @@ binary and candidate source hashes must match its sibling `render-inputs.json`.
 The fixture must expose only launch/access/telemetry seams, not replace the UI renderer.
 A missing full fixture does not silently imply this integration was exercised.
 
-Current full-width/vertical-row layout evidence, exact compiler/link commands,
+Historical pre-period-feature full-width/vertical-row layout evidence, compiler/link commands,
 input hashes and fresh genuine real-font SDL captures are retained under
 `/root/.hermes/task-state/crosscub-owner-next-release/stats/layout-refinement-round1/`.
 The earlier `/root/github/.host-data/crosssmudge/reading-stats-heatmap/simplified/`
 captures show the superseded three-column cards and are not new-layout proof.
-This generation captures the native full panel at 480x800 / 800x480 without image
+That earlier generation captures the native full panel at 480x800 / 800x480 without image
 scaling. Portable geometry and normal/ASan/UBSan regressions pass independently
 of native visual acceptance. The existing production `drawIcon` orientation defect
 still omits the open-book icon in the one-book missing-cover landscape fixture;

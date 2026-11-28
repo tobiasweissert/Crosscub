@@ -703,6 +703,8 @@ void XtcReaderActivity::recordForwardPageTurn(const uint32_t seconds, const bool
   }
   stats.totalPagesTurned++;
   globalStats.totalPagesTurned++;
+  ReadingStatsDateTime pageReadAt;
+  if (getCurrentLocalReadingStatsDateTime(pageReadAt)) globalStats.recordForwardPage(pageReadAt.date);
 }
 
 bool XtcReaderActivity::formatTimeLeftLabel(char* buf, const size_t len, const uint32_t pageToRender,

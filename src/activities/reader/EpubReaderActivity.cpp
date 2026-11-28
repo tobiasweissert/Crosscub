@@ -5568,6 +5568,8 @@ void EpubReaderActivity::pageTurn(bool isForwardTurn, const char* source) {
       }
       stats.totalPagesTurned++;
       globalStats.totalPagesTurned++;
+      ReadingStatsDateTime pageReadAt;
+      if (getCurrentLocalReadingStatsDateTime(pageReadAt)) globalStats.recordForwardPage(pageReadAt.date);
     }
   } else {
     recordCurrentPageReadingTime(source);

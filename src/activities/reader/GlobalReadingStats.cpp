@@ -43,6 +43,9 @@ struct StatsLoadOutcome {
 //   [61-64]   readingHistoryAnchorDay   uint32_t LE
 //   [65-156]  readingHistoryBits[92]    uint8_t
 //   [157-158] longestReadingStreak      uint16_t LE
+// v4 (1627 bytes) keeps the v3 prefix and appends:
+//   [159-162] pageHistoryAnchorPlusOne  uint32_t LE (0 = no dated pages)
+//   [163-1626] dailyForwardPages[366]   uint32_t LE (age 0 = anchor day)
 static constexpr uint8_t GLOBAL_STATS_VERSION = GlobalReadingStats::CURRENT_FILE_VERSION;
 static constexpr uint8_t GLOBAL_STATS_VERSION_V1 = 1;
 static constexpr int GLOBAL_STATS_FILE_SIZE_V1 = 13;
@@ -87,6 +90,15 @@ void addStats(GlobalReadingStats& target, const GlobalReadingStats& source) {
   }
   mergeReadingHistory(target.readingHistoryAnchorDay, target.readingHistoryBits, source.readingHistoryAnchorDay,
                       source.readingHistoryBits);
+  if (source.pageHistoryAnchorPlusOne > 0) {
+    for (size_t i = 0; i < source.dailyForwardPages.size() && i < source.pageHistoryAnchorPlusOne; ++i) {
+      ReadingStatsDate date;
+      if (source.dailyForwardPages[i] &&
+          readingStatsDateFromDayIndex(source.pageHistoryAnchorPlusOne - 1 - i, date)) {
+        target.recordForwardPage(date, source.dailyForwardPages[i]);
+      }
+    }
+  }
   target.longestReadingStreak = std::max(target.longestReadingStreak, source.longestReadingStreak);
 }
 
@@ -131,6 +143,12 @@ void serializeStats(const GlobalReadingStats& stats, uint8_t* data) {
   memcpy(data + 65, stats.readingHistoryBits.data(), stats.readingHistoryBits.size());
   data[157] = stats.longestReadingStreak & 0xFF;
   data[158] = (stats.longestReadingStreak >> 8) & 0xFF;
+  // v4 appends anchor+1 and 366 uint32 LE daily counts to the unchanged v3 prefix.
+  auto put32 = [data](size_t offset, uint32_t value) {
+    for (unsigned b = 0; b < 4; ++b) data[offset + b] = (value >> (8 * b)) & 0xff;
+  };
+  put32(159, stats.pageHistoryAnchorPlusOne);
+  for (size_t i = 0; i < stats.dailyForwardPages.size(); ++i) put32(163 + i * 4, stats.dailyForwardPages[i]);
 }
 
 StatsLoadOutcome loadFromOpenFile(HalFile& f, GlobalReadingStats& out) {
@@ -162,7 +180,14 @@ StatsLoadOutcome loadFromOpenFile(HalFile& f, GlobalReadingStats& out) {
     return outcome;
   }
 
-  if (n != GLOBAL_STATS_FILE_SIZE || data[0] != GLOBAL_STATS_VERSION) return outcome;
+  if (!((n == 159 && data[0] == 3) ||
+        (n == GLOBAL_STATS_FILE_SIZE && data[0] == GLOBAL_STATS_VERSION))) return outcome;
+  // Validate the extension before publishing any decoded fields to the caller.
+  if (data[0] == GLOBAL_STATS_VERSION) {
+    const uint32_t anchorPlusOne = readLe32(data, 159);
+    ReadingStatsDate anchor;
+    if (anchorPlusOne && !readingStatsDateFromDayIndex(anchorPlusOne - 1, anchor)) return outcome;
+  }
   loadCommonFields(data, out);
   out.completedBooks = readLe32(data, 13);
   for (size_t i = 0; i < out.timeOfDaySeconds.size(); ++i) {
@@ -174,6 +199,12 @@ StatsLoadOutcome loadFromOpenFile(HalFile& f, GlobalReadingStats& out) {
   out.readingHistoryAnchorDay = readLe32(data, 61);
   memcpy(out.readingHistoryBits.data(), data + 65, out.readingHistoryBits.size());
   out.longestReadingStreak = readLe16(data, 157);
+  if (data[0] == GLOBAL_STATS_VERSION) {
+    out.pageHistoryAnchorPlusOne = readLe32(data, 159);
+    for (size_t i = 0; i < out.dailyForwardPages.size(); ++i) {
+      out.dailyForwardPages[i] = readLe32(data, 163 + i * 4);
+    }
+  }
   outcome.result = StatsLoadResult::Ok;
   return outcome;
 }
@@ -200,10 +231,12 @@ bool saveToFile(const GlobalReadingStats& stats, const char* path, const char* b
   serializeStats(stats, desired);
   HalFile prior;
   if (Storage.openFileForRead("GSTATS", path, prior)) {
-    uint8_t observed[GLOBAL_STATS_FILE_SIZE];
-    const bool same = prior.fileSize() == sizeof(observed) &&
-                      prior.read(observed, sizeof(observed)) == sizeof(observed) &&
-                      memcmp(desired, observed, sizeof(observed)) == 0;
+    uint8_t observed[64];
+    bool same = prior.fileSize() == sizeof(desired);
+    for (size_t offset = 0; same && offset < sizeof(desired); offset += sizeof(observed)) {
+      const size_t size = std::min(sizeof(observed), sizeof(desired) - offset);
+      same = prior.read(observed, size) == static_cast<int>(size) && memcmp(desired + offset, observed, size) == 0;
+    }
     const bool closed = prior.close();
     if (same && closed) return true;
   }
@@ -219,9 +252,7 @@ bool saveToFile(const GlobalReadingStats& stats, const char* path, const char* b
     return false;
   }
 
-  uint8_t data[GLOBAL_STATS_FILE_SIZE];
-  serializeStats(stats, data);
-  const size_t bytesWritten = f.write(data, GLOBAL_STATS_FILE_SIZE);
+  const size_t bytesWritten = f.write(desired, sizeof(desired));
   if (bytesWritten != GLOBAL_STATS_FILE_SIZE) {
     LOG_ERR("GSTATS", "Short write for stats temp file %s: %u/%u bytes", tmpPath.c_str(),
             static_cast<unsigned>(bytesWritten), static_cast<unsigned>(GLOBAL_STATS_FILE_SIZE));
@@ -407,3 +438,36 @@ uint16_t GlobalReadingStats::displayLongestReadingStreak() const {
   return std::max(longestReadingStreak,
                   computeReadingHistoryLongestStreak(readingHistoryAnchorDay, readingHistoryBits));
 }
+
+
+void GlobalReadingStats::recordForwardPage(const ReadingStatsDate& date, const uint32_t pages) {
+  if (!date.isValid() || pages == 0) return;
+  const uint32_t day = readingStatsDayIndex(date);
+  if (pageHistoryAnchorPlusOne == 0) pageHistoryAnchorPlusOne = day + 1;
+  const uint32_t anchor = pageHistoryAnchorPlusOne - 1;
+  if (day > anchor) {
+    const size_t shift = std::min<size_t>(day - anchor, dailyForwardPages.size());
+    for (size_t i = dailyForwardPages.size(); i-- > 0;) {
+      dailyForwardPages[i] = i >= shift ? dailyForwardPages[i - shift] : 0;
+    }
+    pageHistoryAnchorPlusOne = day + 1;
+  }
+  const uint32_t age = pageHistoryAnchorPlusOne - 1 - day;
+  if (age < dailyForwardPages.size()) dailyForwardPages[age] = addSaturated(dailyForwardPages[age], pages);
+}
+
+namespace {
+uint32_t datedPages(const GlobalReadingStats& stats, const ReadingStatsDate& today, bool month) {
+  if (!today.isValid() || !stats.pageHistoryAnchorPlusOne) return 0;
+  const uint32_t end = readingStatsDayIndex(today);
+  const uint32_t first = readingStatsDayIndex({today.year, static_cast<uint8_t>(month ? today.month : 1), 1});
+  uint32_t total = 0;
+  for (size_t i = 0; i < stats.dailyForwardPages.size() && i < stats.pageHistoryAnchorPlusOne; ++i) {
+    const uint32_t day = stats.pageHistoryAnchorPlusOne - 1 - i;
+    if (day >= first && day <= end) total = addSaturated(total, stats.dailyForwardPages[i]);
+  }
+  return total;
+}
+}  // namespace
+uint32_t GlobalReadingStats::pagesThisYear(const ReadingStatsDate& today) const { return datedPages(*this, today, false); }
+uint32_t GlobalReadingStats::pagesThisMonth(const ReadingStatsDate& today) const { return datedPages(*this, today, true); }

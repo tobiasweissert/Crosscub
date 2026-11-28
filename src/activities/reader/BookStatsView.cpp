@@ -12,6 +12,7 @@
 #include <cstdio>
 
 #include "MappedInputManager.h"
+#include "ReadingActivityBooks.h"
 #include "ReadingHeatmap.h"
 #include "components/CompactHeader.h"
 #include "components/TouchActionButtons.h"
@@ -563,16 +564,15 @@ void renderReadingHeatmapPage(GfxRenderer& renderer, const MappedInputManager* m
     char count[32];
     snprintf(count, sizeof(count), "%u active days", model.activeDays);
     renderer.drawText(UI_10_FONT_ID, x, y, model.knownDays == 0 ? "No history" : count);
-    y += line + 18;
+    y += line + 10;
 
     // One continuous Monday-first calendar, never split into portrait bands.
     // Single-letter weekday labels keep the calendar compact.
     const int labelW = renderer.getTextWidth(UI_10_FONT_ID, "W") + 8;
-    const int chartBottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - 40;
+    const int chartBottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - 20;
     const int smallLine = renderer.getLineHeight(SMALL_FONT_ID);
-    // Reserve three readable rows even when the recent snapshot is empty. Landscape
-    // uses shallow rectangular cells rather than sacrificing either width or books.
-    const int listReserve = line + 12 + 3 * (2 * smallLine + 8) + 2 * 8;
+    // Two book rows plus dated year/month summaries in both orientations.
+    const int listReserve = 3 * smallLine + 8 + line + 8 + 2 * (2 * smallLine + 8) + 8;
     const int stepX = (w - labelW - 2) / model.columns;
     const int stepY = std::min(stepX, (chartBottom - y - line - 12 - listReserve) / 7);
     if (stepX >= 4 && stepY >= 4) {
@@ -614,20 +614,52 @@ void renderReadingHeatmapPage(GfxRenderer& renderer, const MappedInputManager* m
       for (int row = 0; row < 2; ++row) {
         renderer.drawText(UI_10_FONT_ID, x, y + line + row * 6 * stepY - 4, weekdays[row]);
       }
-      y += line + 7 * stepY + 12;
+      // On short landscape cells the final weekday label can extend below the
+      // grid. Reserve its real UI-font line height before the summary starts.
+      y = std::max(y + line + 7 * stepY + 12, y + 2 * line + 6 * stepY);
     }
   }
   if (!model.valid) y += line + 12;
+  // Books use their completion dates, including records no longer in Recents.
+  // Pages use accepted forward-turn dates, never a completed book's lifetime pages.
+  const auto books = ReadingActivityBooks::load(now.date, recent.activeCachePath, recent.activeCompleted,
+                                              recent.activeFinishedDate);
+  const int smallLine = renderer.getLineHeight(SMALL_FONT_ID);
+  const int summaryBottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - 20;
+  if (w >= 400 && y + 3 * smallLine + 8 < summaryBottom) {
+    const char* bookLabels[] = {"Books year", "Books month"};
+    const char* pageLabels[] = {"Pages year", "Pages month"};
+    const uint32_t bookCounts[] = {books.year, books.month};
+    const uint32_t pageCounts[] = {stats.pagesThisYear(now.date), stats.pagesThisMonth(now.date)};
+    for (int row = 0; row < 2; ++row) {
+      char value[48];
+      if (model.valid) {
+        snprintf(value, sizeof(value), "%s: %lu*", bookLabels[row], static_cast<unsigned long>(bookCounts[row]));
+      } else {
+        snprintf(value, sizeof(value), "%s: --", bookLabels[row]);
+      }
+      renderer.drawText(SMALL_FONT_ID, x, y + row * smallLine, value);
+      if (model.valid) {
+        snprintf(value, sizeof(value), "%s: %lu*", pageLabels[row], static_cast<unsigned long>(pageCounts[row]));
+      } else {
+        snprintf(value, sizeof(value), "%s: --", pageLabels[row]);
+      }
+      const int pageX = x + w - renderer.getTextWidth(SMALL_FONT_ID, value);
+      renderer.drawText(SMALL_FONT_ID, pageX, y + row * smallLine, value);
+    }
+    renderer.drawText(SMALL_FONT_ID, x, y + 2 * smallLine, "* Partial: cached books, dated pages");
+    y += 3 * smallLine + 8;
+  }
   const size_t countBooks = std::min(recent.count, recent.books.size());
   if (countBooks > 0 && w > 0) {
     const int smallLine = renderer.getLineHeight(SMALL_FONT_ID);
-    const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - 40;
+    const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - 20;
     const int rowH =
-        std::min(120, (bottom - y - line - 12 - 8 * (static_cast<int>(countBooks) - 1)) / static_cast<int>(countBooks));
+        std::min(120, (bottom - y - line - 8 - 8 * (static_cast<int>(countBooks) - 1)) / static_cast<int>(countBooks));
     // Below the minimum supported layout do not draw out-of-bounds partial rows.
     if (rowH >= 2 * smallLine && w >= 120) {
       renderer.drawText(UI_10_FONT_ID, x, y, "Recently read");
-      y += line + 12;
+      y += line + 8;
       const int coverH = rowH;
       const int coverW = coverH * 2 / 3;
       for (size_t i = 0; i < countBooks; ++i) {
@@ -660,12 +692,12 @@ void renderReadingHeatmapPage(GfxRenderer& renderer, const MappedInputManager* m
         const auto title = renderer.truncatedText(SMALL_FONT_ID, book.title.c_str(), textW);
         renderer.drawText(SMALL_FONT_ID, textX, textY, title.c_str());
         char duration[48];
-        if (book.totalReadingSeconds > 0) {
-          char time[32];
-          BookReadingStats::formatDuration(book.totalReadingSeconds, time, sizeof(time));
-          snprintf(duration, sizeof(duration), "%s total", time);
+        if (now.date.isValid() && book.startDate.isValid() &&
+            compareReadingStatsDate(book.startDate, now.date) <= 0) {
+          snprintf(duration, sizeof(duration), "%.1f h / %u days", book.totalReadingSeconds / 3600.0,
+                   static_cast<unsigned>(readingSpanDaysElapsed(book.startDate, now.date)));
         } else {
-          snprintf(duration, sizeof(duration), "No recorded time");
+          snprintf(duration, sizeof(duration), "%.1f h / -- days", book.totalReadingSeconds / 3600.0);
         }
         renderer.drawText(SMALL_FONT_ID, textX, textY + smallLine, duration);
       }

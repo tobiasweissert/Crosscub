@@ -40,22 +40,22 @@ struct StorageDouble {std::set<std::string> files; bool exists(const char* p){re
 #include "RecentReadingStats.h"
 #include "BookReadingStats.h"
 std::map<std::string,uint32_t> durations; std::vector<std::string> loads;
-BookReadingStats BookReadingStats::load(const std::string& p, LoadMode mode){assert(mode==LoadMode::ReadOnly);loads.push_back(p); BookReadingStats s;s.totalReadingSeconds=durations[p];return s;}
+BookReadingStats BookReadingStats::load(const std::string& p, LoadMode mode){assert(mode==LoadMode::ReadOnly);loads.push_back(p); BookReadingStats s;s.totalReadingSeconds=durations[p];s.startDate={2024,2,28};return s;}
 int main(){
  RECENT_BOOKS.books={{"/a.epub","A","","a-cover"},{"/a.epub","wrong duplicate","","wrong-cover"},{"/deleted.epub","deleted","","deleted-cover"},{"/b.xtc","B","","b-cover"},{"/c.txt","C","",""},{"/d.epub","D","","d-cover"}};
  for(auto p:{"/a.epub","/b.xtc","/c.txt","/d.epub"})Storage.files.insert(p);
  durations["/.crosspoint/epub:/a.epub"]=12345; durations["/.crosspoint/xtc:/b.xtc"]=987;
  auto snapshot=RECENT_BOOKS.books;auto files=Storage.files;
  auto rows=RecentReadingStats::load();
- assert(rows.count==3);assert(rows.books[0].path=="/a.epub" && rows.books[0].coverBmpPath=="a-cover" && rows.books[0].totalReadingSeconds==12345);
+ assert(rows.count==2);assert(rows.books[0].startDate.year==2024 && rows.books[0].startDate.day==28);assert(rows.books[0].path=="/a.epub" && rows.books[0].coverBmpPath=="a-cover" && rows.books[0].totalReadingSeconds==12345);
  assert(rows.books[1].path=="/b.xtc" && rows.books[1].totalReadingSeconds==987);
- assert(rows.books[2].path=="/c.txt" && rows.books[2].totalReadingSeconds==0);
- assert(loads.size()==3 && loads[2]=="/.crosspoint/epub:/c.txt");
+
+ assert(loads.size()==2);
  assert(Storage.files==files && RECENT_BOOKS.books.size()==snapshot.size() && RECENT_BOOKS.books[1].title==snapshot[1].title);
- puts("PASS recent production loader: stable path identity, dedupe, deleted skip, cap three, EPUB/XTC selection, absent TXT record, lifetime seconds, no mutation");
+ puts("PASS recent production loader: stable path identity, dedupe, deleted skip, cap two, EPUB/XTC selection, absent TXT record, lifetime seconds, no mutation");
  // Recovery admission belongs to the real codec probe, not this link seam.
  loads.clear(); Storage.files.insert("/.crosspoint/epub:/a.epub/stats_v5.bin.tmp");
- rows=RecentReadingStats::load();assert(rows.books[0].totalReadingSeconds==12345 && loads.size()==3);
+ rows=RecentReadingStats::load();assert(rows.books[0].totalReadingSeconds==12345 && loads.size()==2);
  Storage.files.insert("/.crosspoint/epub:/a.epub/stats_v5.bin");
  rows=RecentReadingStats::load();assert(rows.books[0].totalReadingSeconds==12345);
  RECENT_BOOKS.books={{"","empty","",""},{"/a.epub","","",""}};

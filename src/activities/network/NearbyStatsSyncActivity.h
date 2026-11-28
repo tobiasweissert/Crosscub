@@ -35,7 +35,7 @@ class NearbyStatsSyncActivity final : public Activity {
     PacketType type = PacketType::HELLO;
     std::array<uint8_t, 6> sourceMac = {};
     std::array<uint8_t, 6> deviceMac = {};
-    std::array<uint8_t, GlobalReadingStats::CURRENT_FILE_SIZE> stats = {};
+    std::array<uint8_t, GlobalReadingStats::LEGACY_FILE_SIZE_V3> stats = {};
     std::array<char, 21> deviceName = {};
     uint8_t statsSize = 0;
   };
@@ -58,7 +58,7 @@ class NearbyStatsSyncActivity final : public Activity {
   std::array<uint8_t, 6> localDeviceMac_ = {};
   std::array<uint8_t, 6> peerSourceMac_ = {};
   std::array<uint8_t, 6> peerDeviceMac_ = {};
-  std::array<uint8_t, GlobalReadingStats::CURRENT_FILE_SIZE> localStats_ = {};
+  std::array<uint8_t, GlobalReadingStats::LEGACY_FILE_SIZE_V3> localStats_ = {};
   uint8_t localStatsSize_ = 0;
 
   uint32_t syncStartedMs_ = 0;

@@ -17,12 +17,21 @@ struct GlobalReadingStats {
   std::array<uint8_t, READING_HISTORY_BYTES> readingHistoryBits{};
   uint16_t longestReadingStreak = 0;
 
-  static constexpr uint8_t CURRENT_FILE_VERSION = 3;
-  static constexpr size_t CURRENT_FILE_SIZE = 159;
+  // A rolling 366-day local-civil-date ledger. Zero anchor means no dated pages.
+  // Legacy lifetime totals cannot be dated: the UI labels these totals partial.
+  uint32_t pageHistoryAnchorPlusOne = 0;
+  std::array<uint32_t, 366> dailyForwardPages{};
+  void recordForwardPage(const ReadingStatsDate& date, uint32_t pages = 1);
+  uint32_t pagesThisYear(const ReadingStatsDate& today) const;
+  uint32_t pagesThisMonth(const ReadingStatsDate& today) const;
+
+  static constexpr size_t LEGACY_FILE_SIZE_V3 = 159;  // ESP-NOW v1 wire prefix
+  static constexpr uint8_t CURRENT_FILE_VERSION = 4;
+  static constexpr size_t CURRENT_FILE_SIZE = 1627;
   static constexpr size_t MIN_SUPPORTED_FILE_SIZE = 13;
 
   // Loads stats from /.crosspoint/global_stats.bin. Returns default-constructed
-  // stats if the file is missing or the version byte does not match.
+  // stats if missing/corrupt; v1-v3 migrate without inventing dated page counts.
   static GlobalReadingStats load();
 
   // Returns true when the optional synced stats directory exists.

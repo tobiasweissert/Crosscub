@@ -6,7 +6,7 @@ from pathlib import Path
 import argparse,json,os,subprocess,sys,time,hashlib
 R=Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--reader-only',action='store_true');p.add_argument('--airdrop-only',action='store_true');p.add_argument('--ota-only',action='store_true');p.add_argument('--keyboard-only',action='store_true');p.add_argument('--keyboard-mode',choices=['all','normal','ubsan'],default='all');p.add_argument('--heatmap-only',action='store_true');a=p.parse_args();O=a.output.resolve();O.mkdir(parents=True,exist_ok=True)
-heatmap_commands=[[sys.executable,str(R/'test/reading_heatmap/run.py')]+(['--sanitize'] if sanitized else []) for sanitized in [False,True]]
+heatmap_commands=[[sys.executable,str(R/('test/'+suite+'/run.py'))]+(['--sanitize'] if sanitized else []) for suite in ['reading_heatmap','reading_activity'] for sanitized in [False,True]]
 ota_commands=[
  [sys.executable,str(R/'test/ota_transition/run.py'),'--output',str(O/('ota-ubsan' if sanitized else 'ota-normal'))]+(['--sanitize'] if sanitized else [])
  for sanitized in [False,True]
