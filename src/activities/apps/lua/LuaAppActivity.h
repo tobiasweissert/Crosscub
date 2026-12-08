@@ -8,6 +8,7 @@
 
 #include "../../../../lib/AirDrop/browser/BrowserLaunch.h"
 #include "GfxRenderer.h"
+#include "LuaTextEntryModal.h"
 #include "LuaTouchDispatch.h"
 #include "MappedInputManager.h"
 #include "Memory.h"
@@ -101,6 +102,9 @@ class LuaAppActivityAdapter : public Activity {
 
   void prepareForSleep() override {
     if (runner_) runner_->requestNativeCancel();
+    if constexpr (requires(Runner& r) { r.closeDictation(); }) {
+      if (runner_) runner_->closeDictation();
+    }
   }
   void onInputLockChanged(bool locked) override {
     if (locked && runner_) runner_->requestNativeCancel();
@@ -248,6 +252,12 @@ class LuaAppActivityAdapter : public Activity {
       }
       requestUpdate();
     }
+    // The modal may wait for rendering; release the VM mutex first.
+    ownership.unlock();
+    if constexpr (requires(Runner& r) { r.textEntrySession(); }) {
+      if (!runner_->shouldExit() && !runner_->hasError())
+        ink::openTextEntryModal(*this, renderer, mappedInput, runner_->textEntrySession());
+    }
   }
 
   void render(RenderLock&& lock) override {
@@ -275,6 +285,9 @@ class LuaAppActivityAdapter : public Activity {
     {
       std::lock_guard<std::mutex> lock(luaMutex_);
       if (runner_) {
+        if constexpr (requires(Runner& r) { r.textEntrySession(); }) {
+          if (auto session = runner_->textEntrySession()) session->invalidate();
+        }
         runner_->onExit();
         runner_->shutdown();
         runner_.reset();

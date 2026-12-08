@@ -10,6 +10,8 @@
 #include <string>
 
 #include "../../../../lib/AirDrop/browser/LuaLaunch.h"
+#include "Dictation.h"
+#include "LuaTextEntry.h"
 #include "network/NotesDictation.h"
 
 extern "C" {
@@ -59,8 +61,9 @@ class LuaRunner {
 
   bool cooperativeBrowser() const { return browser_ && http_.cooperative; }
   void requestNativeCancel() {
-    renderCancel_.store(true, std::memory_order_relaxed);
     dictation_.cancel();
+    renderCancel_.store(true, std::memory_order_relaxed);
+    liveDictation_.cancel();
     if (cooperativeBrowser()) {
       http_.requestCancel();
       images_.requestCancel();
@@ -70,18 +73,23 @@ class LuaRunner {
   bool networkEnabled() const { return http_.allowed; }
   const http::Domains& networkDomains() const { return http_.domains; }
 
-  bool preventAutoSleep() const { return preventAutoSleep_.load(std::memory_order_relaxed); }
+  void closeDictation() { dictation_.close(); }
+  bool preventAutoSleep() const { return dictation_.busy() || preventAutoSleep_.load(std::memory_order_relaxed); }
   void setPreventAutoSleep(bool prevent) { preventAutoSleep_.store(prevent, std::memory_order_relaxed); }
 
+  std::shared_ptr<TextEntrySession> textEntrySession() const { return textEntry_; }
+
  private:
+  std::shared_ptr<TextEntrySession> textEntry_;
   GfxRenderer& renderer_;
   MappedInputManager& input_;
   std::string appDir_;
   std::string appId_;
   std::string saveDir_;
 
-  NotesDictation dictation_;
+  NotesDictation liveDictation_;
   http::Session http_{http::platformExecutor()};
+  Dictation dictation_;
   bool resolvePath(const char* path, std::string& result) const;
   lua_State* L = nullptr;
   bool browser_ = false;
@@ -121,6 +129,10 @@ class LuaRunner {
   static int l_browserPath(lua_State* L);
   static int l_browserImage(lua_State* L);
   static int l_dofile(lua_State* L);
+  static int l_dictationStart(lua_State* L);
+  static int l_dictationStop(lua_State* L);
+  static int l_dictationPoll(lua_State* L);
+  static int l_dictationCancel(lua_State* L);
   static int l_clear(lua_State* L);
   static int l_refresh(lua_State* L);
   static int l_text(lua_State* L);

@@ -1,0 +1,20 @@
+set(WHISTLE_TEST_MODEL "" CACHE FILEPATH "Optional pinned Whistle d4 .cact for real host inference")
+set(WHISTLE_TEST_CLIP "" CACHE FILEPATH "Optional 16kHz mono s16le public speech fixture")
+set(WHISTLE_TEST_ARGS)
+if(CROSSPOINT_HOST_SANITIZE)
+  list(APPEND WHISTLE_TEST_ARGS --sanitize)
+endif()
+if(WHISTLE_TEST_MODEL AND WHISTLE_TEST_CLIP)
+  list(APPEND WHISTLE_TEST_ARGS --model "${WHISTLE_TEST_MODEL}" --clip "${WHISTLE_TEST_CLIP}")
+endif()
+add_test(NAME WhistleOfflineNotes
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run.py ${WHISTLE_TEST_ARGS})
+set_tests_properties(WhistleOfflineNotes PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
+set(KEYBOARD_TEST_ARGS)
+if(CROSSPOINT_HOST_SANITIZE)
+  list(APPEND KEYBOARD_TEST_ARGS --sanitize)
+endif()
+add_test(NAME NativeKeyboardViewport
+  COMMAND ${Python3_EXECUTABLE} ${REPO_ROOT}/test/lua_text_entry/keyboard_activity.py
+    --output ${CMAKE_CURRENT_BINARY_DIR}/keyboard-viewport ${KEYBOARD_TEST_ARGS})
+set_tests_properties(NativeKeyboardViewport PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)

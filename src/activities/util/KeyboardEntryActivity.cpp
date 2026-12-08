@@ -686,6 +686,45 @@ void KeyboardEntryActivity::loop() {
   int tx = 0;
   int ty = 0;
 
+#if defined(FREEINK_DEVICE_STICKY) && FREEINK_DEVICE_STICKY
+  // Sticky has no Left/Right buttons; field swipes reach every accepted row.
+  const auto swipe = mappedInput.wasSwipe(&tx, &ty);
+  size_t fieldPosition = 0;
+  if (inputType == InputType::Text && swipe != MappedInputManager::SwipeDir::None &&
+      inputFieldTouchTargetFromPoint(tx, ty, fieldPosition) == InputFieldTouchTarget::Cursor) {
+    if (swipe == MappedInputManager::SwipeDir::Right) {
+      cursorPos = utf8Next(text, cursorPos);
+    } else if (swipe == MappedInputManager::SwipeDir::Left) {
+      cursorPos = utf8Prev(text, cursorPos);
+    } else {
+      auto displayText = displayTextForCurrentState();
+      const auto& m = UITheme::getInstance().getMetrics();
+      const int pageWidth = renderer.getScreenWidth();
+      const int available = pageWidth - (deviceUsesSideButtonHintGutters(gpio) ? 2 * m.sideButtonHintsWidth : 0);
+      const int width = pageWidth - 2 * ((pageWidth - available * m.keyboardTextFieldWidthPercent / 100) / 2);
+      int start = 0, previous = 0;
+      while (true) {
+        const int end = lineBreakEnd(displayText, start, width);
+        const bool newline = static_cast<size_t>(end) < displayText.size() && displayText[end] == '\n';
+        if (cursorPos < static_cast<size_t>(end) || end == static_cast<int>(displayText.size()) ||
+            (newline && cursorPos == static_cast<size_t>(end))) {
+          cursorPos = swipe == MappedInputManager::SwipeDir::Down ? previous : end + (newline ? 1 : 0);
+          break;
+        }
+        previous = start;
+        start = end + (newline ? 1 : 0);
+      }
+      while (cursorPos > 0 && cursorPos < text.size() && (static_cast<uint8_t>(text[cursorPos]) & 0xc0) == 0x80)
+        --cursorPos;
+    }
+    cursorMode = false;
+    togglePos = false;
+    touchRouter.reset();
+    requestUpdate();
+    return;
+  }
+#endif
+
   if (mappedInput.wasScreenTapped(tx, ty)) {
     size_t touchedCursorPos = 0;
     const InputFieldTouchTarget inputTarget = inputFieldTouchTargetFromPoint(tx, ty, touchedCursorPos);
