@@ -1,10 +1,13 @@
 #pragma once
 #include <atomic>
+#include <cstring>
 #include <thread>
 
 #include "FreeRTOS.h"
 inline std::atomic<bool> holdTasks{false};
-inline int xTaskCreate(void (*fn)(void*), const char*, unsigned, void* arg, unsigned, void*) {
+inline const char* failTaskName = "";
+inline int xTaskCreate(void (*fn)(void*), const char* name, unsigned, void* arg, unsigned, void*) {
+  if (!strcmp(name, failTaskName)) return 0;
   std::thread([fn, arg] {
     while (holdTasks.load()) std::this_thread::yield();
     fn(arg);
@@ -12,3 +15,5 @@ inline int xTaskCreate(void (*fn)(void*), const char*, unsigned, void* arg, unsi
   return pdPASS;
 }
 inline void vTaskDelete(void*) {}
+inline void vTaskDelay(unsigned n) { delay(n); }
+#define pdMS_TO_TICKS(n) (n)

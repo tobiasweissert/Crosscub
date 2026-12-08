@@ -4,12 +4,14 @@
 #if defined(CROSSCUB_WHISTLE) && !defined(SIMULATOR)
 #include <Arduino.h>
 #include <HalStorage.h>
-#include <Microphone.h>
 #include <WhistleOffline.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <mbedtls/sha256.h>
+
+#include "hal/NotesMicrophone.h"
+#include "hal/NotesMicrophoneLease.h"
 #endif
 
 namespace ink {
@@ -42,7 +44,7 @@ constexpr const char* modelPath = "/.crosscub/models/whistle_d4.cact";
 }  // namespace
 bool Dictation::supported() { return true; }
 bool Dictation::start(int language) {
-  if (busy() || (language != 0 && language != 1)) return false;
+  if (busy() || (language != 0 && language != 1) || !notes::microphone::acquire()) return false;
   language_ = language;
   text_[0] = error_[0] = 0;
   cancelled_.store(false);
@@ -54,6 +56,7 @@ bool Dictation::start(int language) {
   if (xTaskCreate(worker, "whistle", 65536, this, 1, nullptr) != pdPASS) {
     std::strcpy(error_, "Not enough memory for speech worker.");
     phase_.store(5);
+    notes::microphone::release(true);
     done_.store(true, std::memory_order_release);
     return false;
   }
@@ -98,7 +101,7 @@ void Dictation::run() {
   const char* failure = nullptr;
   float* audio = nullptr;
   size_t samples = 0;
-  Microphone microphone;
+  NotesMicrophone microphone;
   do {
     if (checkCancel(&io)) break;
     if (!Storage.openFileForRead("WHISTLE", modelPath, file) || file.size() != WHISTLE_MODEL_BYTES) {
@@ -148,8 +151,9 @@ void Dictation::run() {
     uint32_t start = millis(), lastData = start;
     int16_t pcm[128];
     while (!stopped_.load() && !checkCancel(&io) && samples < 64000 && millis() - start < 4000) {
-      int got = microphone.read(pcm, 128, 20);
-      if (got < 0 || got > 128) {
+      const size_t bytes = microphone.read(reinterpret_cast<uint8_t*>(pcm), sizeof(pcm));
+      const size_t got = bytes / sizeof(pcm[0]);
+      if (bytes > sizeof(pcm) || (bytes & 1)) {
         failure = "Microphone read failed.";
         break;
       }
@@ -158,9 +162,13 @@ void Dictation::run() {
         failure = "Microphone timed out.";
         break;
       }
-      for (int i = 0; i < got && samples < 64000; ++i) audio[samples++] = pcm[i] / 32768.f;
+      for (size_t i = 0; i < got && samples < 64000; ++i) audio[samples++] = pcm[i] / 32768.f;
+      vTaskDelay(pdMS_TO_TICKS(1));
     }
-    microphone.end();
+    if (!microphone.close()) {
+      failure = "Microphone cleanup failed; restart device.";
+      break;
+    }
     if (failure || checkCancel(&io)) break;
     if (samples < 4000) {
       failure = "Recording too short. Try again.";
@@ -176,9 +184,11 @@ void Dictation::run() {
                                           : "No clear speech. Try again.";
     }
   } while (false);
-  microphone.end();
+  const bool healthy = microphone.close();
+  if (!healthy) failure = "Microphone cleanup failed; restart device.";
   heap_caps_free(audio);
   file.close();
+  notes::microphone::release(healthy);
   if (cancelled_.load())
     text_[0] = 0;
   else if (failure) {

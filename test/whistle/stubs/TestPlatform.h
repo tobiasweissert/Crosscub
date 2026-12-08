@@ -5,9 +5,13 @@
 #include <cstdlib>
 #include <cstring>
 inline uint32_t clockMs = 0;
-inline int micBegins = 0, micEnds = 0, micReads = 0;
-inline bool powered = false, missing = false, hashFail = false, micFail = false, readFail = false, allocFail = false,
-            taskFail = false;
+#include "driver/gpio.h"
+#include "driver/i2s_pdm.h"
+inline unsigned& micBegins = creates;
+inline unsigned& micEnds = deletes;
+inline auto& powered = rail;
+inline bool& micFail = initError;
+inline bool missing = false, hashFail = false, readFail = false, allocFail = false, taskFail = false;
 inline int inferenceResult = 0;
 inline unsigned workerStackBytes = 0;
 inline void (*queued)(void*) = nullptr;
@@ -56,24 +60,7 @@ struct Store {
   }
 };
 inline Store Storage;
-class Microphone {
- public:
-  bool begin(uint32_t rate) {
-    ++micBegins;
-    powered = !micFail;
-    return powered && rate == 16000;
-  }
-  int read(int16_t* p, size_t n, uint32_t) {
-    ++micReads;
-    clockMs += 8;
-    for (size_t i = 0; i < n; i++) p[i] = 1000;
-    return n;
-  }
-  void end() {
-    if (powered) ++micEnds;
-    powered = false;
-  }
-};
+inline void delay(unsigned n) { vTaskDelay(n); }
 struct mbedtls_sha256_context {};
 inline void mbedtls_sha256_init(mbedtls_sha256_context*) {}
 inline void mbedtls_sha256_free(mbedtls_sha256_context*) {}

@@ -4,11 +4,24 @@
 #include "hal/NotesMicrophone.h"
 #include "mic_fixture.h"
 int main() {
+  for (unsigned rate : {0u, 15999u, 16001u, 23999u, 24001u, 48000u}) {
+    NotesMicrophone mic;
+    assert(!mic.begin(rate));
+    assert(!rail && creates == 0 && railPowerUps == 0);
+    assert(mic.close());
+  }
+  {
+    NotesMicrophone mic;
+    assert(mic.begin(16000));
+    assert(sampleRate == 16000 && rail && clk == 19 && data == 20);
+    assert(mic.close());
+  }
+  resetMic();
   {
     NotesMicrophone mic;
     mic.stop();
     assert(!mic.begin());
-    assert(!rail && creates == 0);
+    assert(!rail && creates == 0 && railPowerUps == 0);
   }
   resetMic();
   {

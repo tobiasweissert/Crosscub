@@ -10,7 +10,7 @@
 // it is safe from the input/lifecycle task even during a driver call.
 class NotesMicrophone {
  public:
-  bool begin();
+  bool begin(uint32_t sampleRate = 24000);
   size_t read(uint8_t* out, size_t maximum);
   void stop();
   bool close();

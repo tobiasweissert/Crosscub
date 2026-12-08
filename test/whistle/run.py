@@ -24,7 +24,8 @@ def source_snapshot():
         'scripts/git_branch.py','scripts/rename_firmware.py','scripts/prepare_whistle.py',
         'scripts/whistle_strip.py','scripts/whistle_cact.py','src/activities/apps/lua/LuaRunner.cpp',
         'src/activities/apps/lua/LuaRunner.h','src/activities/apps/lua/LuaAppActivity.h',
-        'src/activities/apps/lua/Dictation.cpp','src/activities/apps/lua/Dictation.h']]
+        'src/activities/apps/lua/Dictation.cpp','src/activities/apps/lua/Dictation.h',
+        'src/hal/NotesMicrophone.h','src/hal/NotesMicrophone.cpp','src/hal/NotesMicrophoneLease.h','src/network/NotesDictation.cpp']]
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(paths) if p.is_file()}
 snapshot = source_snapshot()
@@ -42,7 +43,8 @@ with tempfile.TemporaryDirectory(prefix='whistle-', dir=str(ROOT / 'test/whistle
     service = pathlib.Path(d) / 'service'
     subprocess.run(['g++', '-std=c++17', '-O2', '-DCROSSCUB_WHISTLE=1', *flags,
                     '-I'+str(ROOT/'test/whistle/stubs'), '-I'+str(ROOT/'lib/Whistle/include'),
-                    '-I'+str(ROOT/'src/activities/apps/lua'), str(ROOT/'test/whistle/service.cpp'),
+                    '-I'+str(ROOT/'src/activities/apps/lua'), '-I'+str(ROOT/'src'),
+                    '-I'+str(ROOT/'test/notes_realtime/stubs'), str(ROOT/'src/hal/NotesMicrophone.cpp'), str(ROOT/'test/whistle/service.cpp'),
                     str(ROOT/'src/activities/apps/lua/Dictation.cpp'), '-o', str(service)], check=True)
     subprocess.run([str(service)], check=True)
     standard = pathlib.Path(d) / 'standard'
@@ -70,7 +72,8 @@ with tempfile.TemporaryDirectory(prefix='whistle-', dir=str(ROOT / 'test/whistle
     subprocess.run(['g++','-std=c++17','-O2',*flags,'-I'+d,
                     '-I'+str(ROOT/'test/whistle/stubs'),'-I'+str(ROOT/'lib/Whistle/include'),
                     '-I'+str(ROOT/'src/activities/apps/lua'),'-I'+str(ROOT/'lib/Lua/src'),
-                    '-DCROSSCUB_WHISTLE=1',str(ROOT/'test/whistle/binding.cpp'),
+                    '-I'+str(ROOT/'src'),'-I'+str(ROOT/'test/notes_realtime/stubs'),
+                    str(ROOT/'src/hal/NotesMicrophone.cpp'),'-DCROSSCUB_WHISTLE=1',str(ROOT/'test/whistle/binding.cpp'),
                     str(ROOT/'src/activities/apps/lua/Dictation.cpp'),*objects,'-lm','-o',str(binding)],check=True)
     subprocess.run([str(binding)],check=True)
     for script in ['notes.lua', 'notes_ui.lua', 'notes_touch.lua', 'notes_storage.lua', 'notes_creation.lua', '../crossplay_ports/notes.lua']:

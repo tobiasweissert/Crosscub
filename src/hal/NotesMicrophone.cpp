@@ -7,12 +7,14 @@
 
 void NotesMicrophone::stop() {
   std::lock_guard<std::mutex> lock(gate);
+  if (closed) return;  // A completed owner must not lower a successor's rail.
   revoked.store(true);
 #ifndef SIMULATOR
   gpio_set_level(GPIO_NUM_38, 0);
 #endif
 }
-bool NotesMicrophone::begin() {
+bool NotesMicrophone::begin(uint32_t sampleRate) {
+  if (sampleRate != 16000 && sampleRate != 24000) return false;
 #ifdef SIMULATOR
   return false;
 #else
@@ -39,7 +41,7 @@ bool NotesMicrophone::begin() {
     return false;
   }
   i2s_pdm_rx_config_t pdm{};
-  pdm.clk_cfg = I2S_PDM_RX_CLK_DEFAULT_CONFIG(24000);
+  pdm.clk_cfg = I2S_PDM_RX_CLK_DEFAULT_CONFIG(sampleRate);
   pdm.slot_cfg = I2S_PDM_RX_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
   pdm.gpio_cfg.clk = GPIO_NUM_19;
   pdm.gpio_cfg.din = GPIO_NUM_20;
@@ -80,7 +82,10 @@ size_t NotesMicrophone::read(uint8_t* out, size_t maximum) {
 bool NotesMicrophone::close() {
   if (closed) return clean;
   stop();
-  closed = true;
+  {
+    std::lock_guard<std::mutex> lock(gate);
+    closed = true;
+  }
 #ifndef SIMULATOR
   if (channel) {
     if (enabled && i2s_channel_disable(channel) != ESP_OK) clean = false;

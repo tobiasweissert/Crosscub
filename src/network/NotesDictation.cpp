@@ -14,6 +14,7 @@
 #include "NotesRealtimeProtocol.h"
 #include "NotesRealtimeWire.h"
 #include "hal/NotesMicrophone.h"
+#include "hal/NotesMicrophoneLease.h"
 #include "util/PluginHttp.h"
 #ifndef SIMULATOR
 #include <esp_heap_caps.h>
@@ -22,7 +23,6 @@
 #endif
 
 namespace {
-std::atomic<bool> microphoneOwned{false};
 constexpr size_t QUEUE_BYTES = 32768;
 }  // namespace
 struct NotesDictation::Impl {
@@ -138,6 +138,7 @@ struct NotesDictation::Impl {
       self.mic.stop();
       self.stopping.store(true);
       while (self.capturing.load()) delay(1);
+      self.cleanupOK = self.mic.close();  // Seal even a cancelled, never-started capture before handback.
       std::fill(self.key.begin(), self.key.end(), '\0');
       self.key.clear();
       if (self.cancelled.load()) {
@@ -147,7 +148,7 @@ struct NotesDictation::Impl {
       } else
         self.label(success && transcript.complete ? "Done" : "Dictation failed; text kept");
       // A failed driver teardown keeps the microphone lease quarantined until reboot.
-      if (self.cleanupOK) microphoneOwned.store(false);
+      notes::microphone::release(self.cleanupOK);
     }  // Destroy transcript/callback owners before FreeRTOS deletes this stack.
     self.running.store(false);
     vTaskDelete(nullptr);
@@ -172,8 +173,7 @@ bool NotesDictation::start() {
     idleStatus = "OpenAI key missing or invalid";
     return false;
   }
-  bool free = false;
-  if (!microphoneOwned.compare_exchange_strong(free, true)) {
+  if (!notes::microphone::acquire()) {
     idleStatus = "Microphone busy; restart if stuck";
     return false;
   }
@@ -183,7 +183,7 @@ bool NotesDictation::start() {
     if (next->memory) next->queue.reset(new (std::nothrow) notes::AudioQueue(next->memory, QUEUE_BYTES));
   }
   if (!next || !next->queue) {
-    microphoneOwned.store(false);
+    notes::microphone::release(true);
     idleStatus = "Not enough PSRAM";
     return false;
   }
@@ -193,7 +193,7 @@ bool NotesDictation::start() {
   if (xTaskCreate(Impl::networkEntry, "notes-stt", 12288, impl.get(), 1, nullptr) != pdPASS) {
     impl->running.store(false);
     impl.reset();
-    microphoneOwned.store(false);
+    notes::microphone::release(true);
     idleStatus = "Cannot start dictation";
     return false;
   }

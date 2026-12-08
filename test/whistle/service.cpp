@@ -54,7 +54,7 @@ int main() {
   assert(!powered);
   allocFail = false;
   owner = &d;
-  int before = micBegins;
+  unsigned before = micBegins;
   onAlloc = []() {
     owner->cancel();
     onAlloc = nullptr;

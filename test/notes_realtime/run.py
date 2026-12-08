@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Execute production Notes adapters/controller, never call a provider or use a key."""
-import argparse, json, os, pathlib, re, shutil, subprocess, tempfile
+import argparse, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser();p.add_argument('--sanitize',action='store_true');p.add_argument('--json-include',type=pathlib.Path,default=os.environ.get('ARDUINOJSON_INCLUDE'));a=p.parse_args()
 if a.json_include is None:
@@ -8,6 +8,7 @@ if a.json_include is None:
 if a.json_include is None or not (a.json_include/'ArduinoJson.h').is_file():
  raise SystemExit('Set ARDUINOJSON_INCLUDE to the installed pinned ArduinoJson/src; no downloads performed')
 env={**os.environ,'ASAN_OPTIONS':'detect_leaks=1','UBSAN_OPTIONS':'halt_on_error=1'}
+subprocess.run([sys.executable,str(ROOT/'test/notes_realtime/shared_microphone.py'),'--json-include',str(a.json_include),*(['--sanitize'] if a.sanitize else [])],check=True)
 with tempfile.TemporaryDirectory(prefix='notes-',dir=os.environ.get('TMPDIR')) as tmp:
  out=pathlib.Path(tmp)
  sanitize=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie'] if a.sanitize else []

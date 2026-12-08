@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 inline std::string keyFile = "sk-fixture";
+inline unsigned modelOpens = 0;
 inline std::map<std::string, std::string> extraFiles;
 inline bool failWrite = false, failSync = false, failClose = false, failRead = false;
 inline std::string failRenameFrom, failRemove, failReadPath;
@@ -14,8 +15,17 @@ inline std::string& bytesAt(const std::string& path) {
 struct HalFile {
   size_t pos = 0;
   std::string path;
-  size_t size() { return bytesAt(path).size(); }
+  size_t size() { return path == "/.crosscub/models/whistle_d4.cact" ? 14515887 : bytesAt(path).size(); }
+  bool seek(size_t n) {
+    pos = n;
+    return true;
+  }
   int read(void* p, size_t n) {
+    if (path == "/.crosscub/models/whistle_d4.cact") {
+      memset(p, 0, n);
+      pos += n;
+      return n;
+    }
     if (failRead || failReadPath == path) return -1;
     auto& bytes = bytesAt(path);
     n = std::min(n, bytes.size() - pos);
@@ -36,6 +46,7 @@ struct StorageFake {
     return std::string(p) == "/.crosspoint/notes-openai.key" ? !keyFile.empty() : extraFiles.count(p);
   }
   bool openFileForRead(const char*, const char* p, HalFile& f) {
+    if (std::string(p) == "/.crosscub/models/whistle_d4.cact") ++modelOpens;
     f.path = p;
     f.pos = 0;
     return exists(p);
