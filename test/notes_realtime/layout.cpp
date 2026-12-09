@@ -45,6 +45,11 @@ struct FakeRenderer {
   void invertRect(int x, int y, int w, int h) { inverted.push_back({x, y, w, h}); }
 };
 namespace BidiUtils {
+struct VisualOrigin {
+  size_t logicalByte, logicalEnd, visualByte;
+  bool rtl;
+};
+inline bool applyBidiVisual(const char*, std::string&, int, std::vector<VisualOrigin>*) { return false; }
 inline int detectParagraphLevel(const char*, int, int) { return 0; }
 }  // namespace BidiUtils
 int gpio = 0;
@@ -76,7 +81,8 @@ struct KeyboardEntryActivity {
   Input mappedInput;
   std::string text;
   size_t cursorPos = 0, snapshotSelection = std::string::npos;
-  bool snapshotMasked = false, passwordVisible = false, cursorMode = false, symbols = false, showLangKey = false;
+  bool snapshotNotes = false, snapshotMasked = false, passwordVisible = false, cursorMode = false, symbols = false,
+       showLangKey = false;
   InputType inputType = InputType::Text;
   int snapshotTop = 144, layoutId = 0;
   struct Layout {
@@ -87,12 +93,19 @@ struct KeyboardEntryActivity {
   static size_t utf8Prev(const std::string&, size_t);
   static size_t utf8Next(const std::string&, size_t);
   std::string displayTextForCurrentState() const;
+  struct LineGlyph {
+    int first, last, leading, trailing;
+  };
+  std::vector<LineGlyph> lineGlyphs(std::string&, int, int) const;
+  int lineCaretX(std::string&, int, int, int) const;
+  int lineHit(std::string&, int, int, int) const;
   int measureRange(std::string&, int, int) const;
   bool rangeIsRtl(std::string&, int, int) const;
   int lineBreakEnd(std::string&, int, int) const;
   int inputStartY() const;
   int inputViewportStart(std::string&, int) const;
   fui::Rect keyboardRect() const;
+  int snapshotFieldBottom() const { return keyboardRect().y - (snapshotNotes ? 108 : 0); }
   InputFieldTouchTarget inputFieldTouchTargetFromPoint(int, int, size_t&) const;
   int snapshotTouch(size_t, bool, int, int, int = -1, bool = false, int = 0);
   int snapshotVertical(size_t, bool, int, int = -1, bool = false, int = 0);

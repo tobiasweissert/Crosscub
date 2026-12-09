@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -23,7 +24,12 @@ bool isTransparentMark(uint32_t cp);
 
 // paragraphLevel: -1 = auto-detect, 0 = LTR, 1 = RTL
 // On failure (including workspace OOM), returns false and leaves out unchanged.
-bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel = -1);
+struct VisualOrigin {
+  size_t logicalByte, logicalEnd, visualByte;
+  bool rtl;
+};
+bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel = -1,
+                     std::vector<VisualOrigin>* origins = nullptr);
 
 // Returns false with empty visualOrder when no order is produced, including OOM.
 bool computeVisualWordOrder(const std::vector<std::string>& words, bool paragraphIsRtl,

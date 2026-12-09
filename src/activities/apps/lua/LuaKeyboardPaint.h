@@ -90,6 +90,10 @@ inline int snapshotResult(lua_State* L) {
     string("action", action);
     lua_rawseti(L, -2, i + 1);
   }
+  lua_pushinteger(L, owner.snapshotFieldBottom());
+  lua_setfield(L, -2, "field_bottom");
+  lua_pushinteger(L, owner.snapshotKeyboardTop());
+  lua_setfield(L, -2, "keyboard_top");
   lua_pushinteger(L, owner.snapshotLayoutIndex(false));
   lua_setfield(L, -2, "layout_index");
   lua_pushinteger(L, owner.snapshotLayoutIndex(true));
@@ -126,6 +130,7 @@ inline int snapshot(lua_State* L) {
     {
       MappedInputManager input(gpio, *renderer);
       KeyboardEntryActivity owner(*renderer, input, std::string(title, titleSize), std::string(text, textSize));
+      owner.setNotesEditor(lua_toboolean(L, 14) && !masked);
       if (*movement)
         position =
             owner.snapshotVertical(static_cast<size_t>(cursor - 1), symbols, strcmp(movement, "up") == 0 ? -1 : 1,
@@ -149,6 +154,7 @@ inline int snapshot(lua_State* L) {
   {
     MappedInputManager input(gpio, *renderer);
     KeyboardEntryActivity owner(*renderer, input, std::string(title, titleSize), std::string(text, textSize));
+    owner.setNotesEditor(lua_toboolean(L, 14) && !masked);
     active = &owner;
     owner.paintSnapshot(static_cast<size_t>(cursor - 1), shifted, symbols, static_cast<int>(focus - 1),
                         static_cast<int>(language), selection ? static_cast<size_t>(selection - 1) : std::string::npos,

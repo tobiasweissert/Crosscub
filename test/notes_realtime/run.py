@@ -8,6 +8,9 @@ if a.json_include is None:
 if a.json_include is None or not (a.json_include/'ArduinoJson.h').is_file():
  raise SystemExit('Set ARDUINOJSON_INCLUDE to the installed pinned ArduinoJson/src; no downloads performed')
 env={**os.environ,'ASAN_OPTIONS':'detect_leaks=1','UBSAN_OPTIONS':'halt_on_error=1'}
+failures=[]
+with tempfile.TemporaryDirectory(prefix='notes-editor-render-',dir=os.environ.get('TMPDIR')) as tmp:
+ subprocess.run([sys.executable,str(ROOT/'test/lua_text_entry/keyboard_activity.py'),'--notes-editor','--output',tmp,*(['--sanitize'] if a.sanitize else [])],check=True,env=env,timeout=600)
 subprocess.run([sys.executable,str(ROOT/'test/notes_realtime/shared_microphone.py'),'--json-include',str(a.json_include),*(['--sanitize'] if a.sanitize else [])],check=True)
 with tempfile.TemporaryDirectory(prefix='notes-',dir=os.environ.get('TMPDIR')) as tmp:
  out=pathlib.Path(tmp)
@@ -22,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix='notes-',dir=os.environ.get('TMPDIR')) a
    depth+=(source[end]=='{')-(source[end]=='}');end+=1
   return source[start:end]
  methods=[]
- for name in ('utf8Prev','utf8Next','displayTextForCurrentState','measureRange','rangeIsRtl','lineBreakEnd','inputFieldTouchTargetFromPoint','inputStartY','inputViewportStart','keyboardRect','snapshotTouch','snapshotVertical'):
+ for name in ('lineGlyphs','lineCaretX','lineHit','utf8Prev','utf8Next','displayTextForCurrentState','measureRange','rangeIsRtl','lineBreakEnd','inputFieldTouchTargetFromPoint','inputStartY','inputViewportStart','keyboardRect','snapshotTouch','snapshotVertical'):
   match=re.search(r'^[a-zA-Z0-9_:<> ]+ KeyboardEntryActivity::'+name+'[(]',source,re.M)
   assert match,name
   methods.append(block(source,match.start()))
@@ -52,14 +55,19 @@ with tempfile.TemporaryDirectory(prefix='notes-',dir=os.environ.get('TMPDIR')) a
  flags=['-O1','-g',*sanitize,'-I'+str(ROOT/'test/browser/activity_stubs'),'-I'+str(ROOT/'lib/Memory'),'-I'+str(ROOT/'lib/miniz/src'),'-I'+str(ROOT/'lib/LuaBrowser'),'-I'+str(ROOT/'lib/Lua/src'),'-I'+str(ROOT/'lib/LuaHttp'),'-I'+str(ROOT/'src/activities/apps/lua'),'-I'+str(a.json_include),'-I'+str(ROOT/'src')]
  subprocess.run(['cc',*flags,'-c',str(ROOT/'lib/miniz/src/miniz_impl.c'),'-o',str(out/'miniz.o')],check=True)
  subprocess.run(['c++','-std=c++20',*flags,str(ROOT/'test/browser/activity.cpp'),*[str(ROOT/p) for p in ['lib/AirDrop/browser/BrowserLaunch.cpp','lib/AirDrop/core/Offer.cpp','lib/LuaHttp/LuaHttp.cpp','lib/LuaHttp/HttpCore.cpp','lib/LuaHttp/HttpGzip.cpp','lib/hal/HalLuaResources.cpp']],str(out/'miniz.o'),*luaObjects,'-lm','-ldl','-pthread','-o',str(out/'activity')],check=True)
- subprocess.run([str(out/'activity')],cwd=ROOT,env=env,check=True,timeout=60)
+ # Preserve unrelated Activity failures, but still exercise the Notes-specific Lua contracts.
+ result=subprocess.run([str(out/'activity')],cwd=ROOT,env=env,timeout=60)
+ if result.returncode: failures.append(('activity',result.returncode))
  subprocess.run(['cc','-g',*sanitize,'-I'+str(ROOT/'lib/Lua/src'),str(ROOT/'test/crossplay_ports/runner.c'),*luaObjects,'-lm','-o',str(runner)],check=True)
  scripts=[(name,ROOT/'test/notes_realtime'/f'{name}.lua') for name in ('editor','integration','settings')]
  scripts += [(name,ROOT/'test/crossplay_ports'/file) for name,file in (('core','notes.lua'),('journal','notes_integration.lua'),('capacity','notes_capacity.lua'))]
  for script,path in scripts:
   for w,h in ((480,800),(800,480)):
    fixture=out/f'{script}-{w}';shutil.copytree(ROOT/'apps/cp-notes',fixture)
-   result=subprocess.run([str(runner),str(path),'2097152',str(w),str(h)],cwd=fixture,env=env,text=True,capture_output=True,timeout=15)
+   try:result=subprocess.run([str(runner),str(path),'2097152',str(w),str(h)],cwd=fixture,env=env,text=True,capture_output=True,timeout=15)
+   except subprocess.TimeoutExpired:
+    failures.append((script,w,'timeout15'));print('FAIL',script,w,'timeout15',flush=True);continue
    print(result.stdout,result.stderr,end='',flush=True);result.check_returncode()
    metrics=json.loads(result.stdout.strip().splitlines()[-1]);assert metrics['after_close']==0 and metrics['ok']
+assert not failures, failures
 print('PASS Notes real production host adapters + Lua controller/app, '+('ASan/UBSan' if a.sanitize else 'normal')+'; no target/hardware/provider qualification',flush=True)

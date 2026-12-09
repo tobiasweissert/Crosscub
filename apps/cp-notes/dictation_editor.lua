@@ -2,6 +2,33 @@
 return function(value,save,validate,settings)
  local E={value=value,cursor=#value+1,focus=1,shift=false,symbols=false,hits={},status='Ready',busy=false,active=false}
  settings=settings or {}
+ local undo,redo={},{}
+ local liveHistory
+ local savedValue=value
+ if settings.new or settings.secret then savedValue=nil end
+ local function snapshot()return {value=E.value,cursor=E.cursor,selection=E.selection}end
+ local function remember(stack)
+  stack[#stack+1]=snapshot();if #stack>16 then table.remove(stack,1)end
+ end
+ function E.dirty()return E.value~=savedValue end
+ function E.history(direction)
+  if settings.secret then return end
+  local from,to=direction=='undo' and undo or redo,direction=='undo' and redo or undo
+  if #from==0 then return end
+  E.cancel();remember(to);local s=table.remove(from)
+  E.value=s.value;E.cursor=s.cursor;E.selection=s.selection;E.leaving=false
+  E.status='Ready';smudge.request_update()
+ end
+ function E.back()
+  if E.active then E.cancel();E.status='Stopped; text kept';smudge.request_update();return end
+  if not settings.secret and E.dirty() and not E.leavingPainted then
+   E.leaving=true;E.status='Unsaved draft. Back again to discard, or Save.';smudge.request_update();return
+  end
+  E.cancel();if settings.close then settings.close()end
+ end
+ local _,height=smudge.get_bounds()
+ local top=settings.secret and 144 or height>=600 and 90 or 80
+ local notesProfile=not settings.secret
  local received,anchor,liveEnd,manual,detached='',E.cursor,E.cursor,false,false
  local function redraw()smudge.request_update()end
  local function boundary(p)
@@ -22,6 +49,12 @@ return function(value,save,validate,settings)
    if settings.secret then E.status='Use key characters only; max 512 bytes'
    else E.cancel();E.status='Text full; draft kept' end
    return false
+  end
+  E.leaving=false;E.leavingPainted=false
+  if next~=E.value and not settings.secret then
+   if user then remember(undo)
+   elseif liveHistory then undo[#undo+1]=liveHistory;if #undo>16 then table.remove(undo,1)end end
+   liveHistory=nil;redo={}
   end
   local function shift(p)
    if p<first then return p end
@@ -52,7 +85,7 @@ return function(value,save,validate,settings)
  function E.selectAll()E.selection=1;E.cursor=#E.value+1;redraw()end
  function E.move(direction)
   if (direction=='up' or direction=='down') and smudge.keyboard_snapshot then
-   local p=smudge.keyboard_snapshot('',E.value,E.cursor,E.shift,E.symbols,1,nil,nil,E.language or -1,E.selection,settings.secret or false,144,direction)
+   local p=smudge.keyboard_snapshot('',E.value,E.cursor,E.shift,E.symbols,1,nil,nil,E.language or -1,E.selection,settings.secret or false,top,direction,notesProfile)
    if math.type(p)=='integer' and p>=1 and p<=#E.value+1 then E.cursor=boundary(p);redraw();return end
   end
   local p=boundary(E.cursor)
@@ -73,10 +106,12 @@ return function(value,save,validate,settings)
  end
  function E.start()
   if E.busy or settings.secret then return end
+  E.leaving=false;E.leavingPainted=false
   if not smudge.notes_dictation_start then E.status='Dictation needs updated firmware';redraw();return end
   -- Dictation inserts at the caret; it never implicitly deletes a selection.
   E.selection=nil
   if smudge.notes_dictation_start() then
+   liveHistory=snapshot()
    E.busy=true;E.active=true;E.status='Connecting';received='';anchor=E.cursor;liveEnd=E.cursor;manual=false;detached=false
   else local _,status=smudge.notes_dictation_poll();E.status=status end
   redraw()
@@ -84,7 +119,7 @@ return function(value,save,validate,settings)
  function E.stop()if smudge.notes_dictation_stop then smudge.notes_dictation_stop()end;E.status='Finishing';redraw()end
  function E.cancel()
   if not settings.secret and smudge.notes_dictation_cancel then smudge.notes_dictation_cancel()end
-  E.busy=false;E.active=false
+  E.busy=false;E.active=false;liveHistory=nil;E.leaving=false;E.leavingPainted=false
   if settings.secret then E.value='';E.cursor=1;E.selection=nil end
  end
  function E.update()
@@ -109,13 +144,18 @@ return function(value,save,validate,settings)
   if changed then redraw()end
  end
  function E.save()
+  E.leaving=false;E.leavingPainted=false
   if E.busy then E.stop();E.status='Finishing; Save when done';return false end
-  if save(E.value) then E.cancel();E.saved=true;return true end
+  if save(E.value) then if not settings.secret then savedValue=E.value end;E.cancel();E.saved=true;return true end
   E.status='Save failed; keep open and retry';redraw();return false
  end
  local function activate(key)
   local action=key.action
-  if action=='start' then if E.busy then E.stop()else E.start()end
+  if key.disabled then return end
+  if action=='undo' or action=='redo' then E.history(action)
+  elseif action=='back' then E.back()
+  elseif action=='start' then if E.busy then E.stop()else E.start()end
+  elseif action=='done' and not settings.secret then E.insert('\n')
   elseif action=='save' or action=='done' then E.save()
   elseif action=='cancel' then if settings.close then E.cancel();settings.close()end
   elseif action=='clear' then if settings.clear then E.cancel();settings.clear()end
@@ -133,10 +173,52 @@ return function(value,save,validate,settings)
  end
  function E.draw(title,F)
   local focus=not E.cursorMode and E.focus<=(E.keyCount or 56) and E.focus or 0
-  E.hits=smudge.keyboard_snapshot(title,E.value,E.cursor,E.shift,E.symbols,focus,nil,nil,E.language or -1,E.selection,settings.secret or false,144)
+  E.hits=smudge.keyboard_snapshot(title,E.value,E.cursor,E.shift,E.symbols,focus,nil,nil,E.language or -1,E.selection,settings.secret or false,top,nil,notesProfile)
+  if notesProfile and not E.hits.field_bottom then
+   notesProfile=false;top=144
+   E.hits=smudge.keyboard_snapshot(title,E.value,E.cursor,E.shift,E.symbols,focus,nil,nil,E.language or -1,E.selection,false,top,nil,false)
+  end
   E.keyCount=#E.hits
   E.language=E.hits.layout_index;E.nextLanguage=E.hits.next_layout_index
-  local w=smudge.get_bounds();smudge.rect(0,0,w,144,true,false)
+  local w=smudge.get_bounds()
+  if notesProfile then
+   local bottom=E.hits.field_bottom;local keyboard=E.hits.keyboard_top
+   smudge.rect(0,0,w,top,true,false)
+   smudge.rect(0,bottom,w,keyboard-bottom,true,false)
+   local function control(label,action,x,y,width,disabled)
+    local b=F.box(x,y,width,44);F.round(b,7,false,false,1);F.center(label,b,10)
+    if disabled then smudge.rect(b.x+6,b.y+b.h-7,b.w-12,1,true,true)end
+    E.hits[#E.hits+1]={x=b.x,y=b.y,w=b.w,h=b.h,action=action,disabled=disabled}
+    if E.focus==#E.hits then F.corners(b,5,2)end
+   end
+   control('< Notes','back',8,4,80)
+   F.center(title,F.box(92,4,w-300,44),14)
+   control('Undo','undo',w-200,4,56,#undo==0)
+   control('Redo','redo',w-138,4,56,#redo==0)
+   control(E.dirty() and 'Save' or 'Saved','save',w-76,4,68,not E.dirty())
+   smudge.rect(0,53,w,1,true,true)
+   local message=E.status=='Ready' and '' or E.status
+   while #message>0 and F.width(message,10)>w-32 do message=message:sub(1,-2)end
+   F.text(message,16,top-22,10)
+   if E.leaving then E.leavingPainted=true end
+   local before=E.value:sub(1,E.cursor-1)
+   local _,line=before:gsub('\n','');local tail=before:match('[^\n]*$') or ''
+   local col=1;for i=1,#tail do if tail:byte(i)<128 or tail:byte(i)>=192 then col=col+1 end end
+   E.positionLabel='Line '..(line+1)..', col '..col
+   E.modeLabel=E.busy and (E.status=='Listening' and 'Listening' or E.status=='Connecting' and 'Connecting' or 'Finishing') or E.selection and 'Selecting' or E.cursorMode and 'Moving' or 'Typing'
+   smudge.rect(0,bottom,w,1,true,true)
+   F.text(E.positionLabel,16,bottom+16,10)
+   F.center(E.modeLabel,F.box(w//2-30,bottom,w//2-90,44),10)
+   control(E.busy and 'Stop' or 'Dictate','start',w-100,bottom+2,92)
+   local nav={{'<','left'},{'^','up'},{'v','down'},{'>','right'},{'Select','select'},{'Move','cursor'}}
+   local unit=(w-44)//8;local x=12
+   for i,item in ipairs(nav)do
+    local width=i<=4 and unit or unit*2
+    control(item[1],item[2],x,bottom+54,width);x=x+width+4
+   end
+   return
+  end
+  smudge.rect(0,0,w,144,true,false)
   F.text(title,16,8,10)
   local labels=settings.secret and {'Cancel','Save','Clear'} or {'+ line','Save',E.busy and 'Stop' or 'Start'}
   local actions=settings.secret and {'cancel','save','clear'} or {'newline','save','start'}
@@ -149,17 +231,19 @@ return function(value,save,validate,settings)
   local nav=E.navPage and {{'Up','up'},{'Down','down'},{'Home','home'},{'End','end'},{'All','all'},{'More','more'}} or {{'<','left'},{'>','right'},{E.selection and 'Selecting' or 'Select','select'},{'All','all'},{E.cursorMode and 'Keys' or 'Cursor','cursor'},{'More','more'}}
   for i,item in ipairs(nav)do control(item[1],item[2],8+(i-1)*(w-16)//6,76,(w-16)//6-4)end
   F.text(E.status,16,123,10)
+  if E.leaving then E.leavingPainted=true end
  end
  function E.touch(x,y)
   for i,key in ipairs(E.hits)do if x>=key.x and y>=key.y and x<key.x+key.w and y<key.y+key.h then
    E.focus=i;if key.action=='more' then E.navPage=not E.navPage;redraw()else activate(key)end;return
   end end
-  local cursor=smudge.keyboard_snapshot('',E.value,E.cursor,E.shift,E.symbols,1,x,y,E.language or -1,E.selection,settings.secret or false,144)
-  if cursor==-1 then E.cancel();if settings.close then settings.close()else E.status='Stopped; text kept'end
+  local cursor=smudge.keyboard_snapshot('',E.value,E.cursor,E.shift,E.symbols,1,x,y,E.language or -1,E.selection,settings.secret or false,top,nil,notesProfile)
+  if cursor==-1 then E.back()
   elseif math.type(cursor)=='integer' and cursor>=1 and cursor<=#E.value+1 then E.cursor=boundary(cursor)end
   redraw()
  end
  function E.button(key)
+  if key=='back' then E.back();return end
   if E.cursorMode and (key=='left' or key=='right' or key=='up' or key=='down') then E.move(key)
   elseif key=='confirm' then
    if E.cursorMode then E.cursorMode=false

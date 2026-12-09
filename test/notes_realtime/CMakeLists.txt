@@ -6,4 +6,5 @@ endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME NotesRealtimeNormal COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run.py)
 add_test(NAME NotesRealtimeSanitized COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run.py --sanitize)
-set_tests_properties(NotesRealtimeNormal NotesRealtimeSanitized PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+# Compile the real renderer/fonts and adapters in each mode; per-case deadlines stay in run.py.
+set_tests_properties(NotesRealtimeNormal NotesRealtimeSanitized PROPERTIES TIMEOUT 2400 RUN_SERIAL TRUE)

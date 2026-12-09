@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "activities/Activity.h"
 #include "util/ButtonNavigator.h"
@@ -48,6 +49,9 @@ class KeyboardEntryActivity : public Activity {
   int snapshotTouch(size_t cursor, bool symbolLayer, int x, int y, int language = -1, bool masked = false, int top = 0);
   int snapshotVertical(size_t cursor, bool symbolLayer, int direction, int language = -1, bool masked = false,
                        int top = 0);
+  void setNotesEditor(bool enabled) { snapshotNotes = enabled; }
+  int snapshotFieldBottom() const { return keyboardRect().y - (snapshotNotes ? 108 : 0); }
+  int snapshotKeyboardTop() const { return keyboardRect().y; }
   int snapshotLayoutIndex(bool next) const;
   const freeink::ui::InteractionBuffer<56>& paintedInteractions() const { return interactions; }
   const freeink::ui::KeyboardKey* paintedKey(int16_t value) const;
@@ -60,6 +64,7 @@ class KeyboardEntryActivity : public Activity {
   size_t minLength;
   bool passwordVisible = false;
   bool snapshotMasked = false;
+  bool snapshotNotes = false;
   size_t snapshotSelection = std::string::npos;
   int snapshotTop = 0;
   bool snapshotFocus = true;
@@ -121,8 +126,14 @@ class KeyboardEntryActivity : public Activity {
   void onCancel();
   InputFieldTouchTarget inputFieldTouchTargetFromPoint(int x, int y, size_t& position) const;
   std::string displayTextForCurrentState() const;
-  // Advance of s[start, end) measured in place by temporarily null-terminating
-  // at `end` — avoids a substr temporary per measurement.
+  // Visual glyph edges keep logical UTF-8 offsets shared by Notes paint and touch.
+  struct LineGlyph {
+    int first, last, leading, trailing;
+  };
+  std::vector<LineGlyph> lineGlyphs(std::string& s, int start, int end) const;
+  int lineCaretX(std::string& s, int start, int end, int position) const;
+  int lineHit(std::string& s, int start, int end, int x) const;
+  // Measure in place by temporarily null-terminating at end, avoiding a substring allocation.
   int measureRange(std::string& s, int start, int end) const;
   bool rangeIsRtl(std::string& s, int start, int end) const;
   // Largest line end in (start, s.length()] whose advance fits maxWidth.

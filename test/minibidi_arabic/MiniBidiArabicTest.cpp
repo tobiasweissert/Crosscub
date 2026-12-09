@@ -259,3 +259,27 @@ TEST(TransparentMark, LettersAndLatinMarksAreNot) {
   EXPECT_FALSE(BidiUtils::isTransparentMark(0x0661));  // Arabic-Indic digit
   EXPECT_FALSE(BidiUtils::isTransparentMark('a'));
 }
+
+TEST(BidiEditorOrigins, MappingPreservesTheRendererStream) {
+  for (const auto* text : {"ab אב cd", "שלום עולם", "ab لا cd", "בְּרֵאשִׁית", "יהוה", "AVATAR Wi ü🙂"}) {
+    std::string normal, mapped;
+    std::vector<BidiUtils::VisualOrigin> origins;
+    ASSERT_TRUE(BidiUtils::applyBidiVisual(text, normal));
+    ASSERT_TRUE(BidiUtils::applyBidiVisual(text, mapped, -1, &origins));
+    EXPECT_EQ(normal, mapped);
+    ASSERT_FALSE(origins.empty());
+    for (const auto& g : origins) {
+      EXPECT_LT(g.logicalByte, g.logicalEnd);
+      EXPECT_LE(g.logicalEnd, std::string(text).size());
+      EXPECT_LT(g.visualByte, mapped.size());
+    }
+  }
+  std::string visual;
+  std::vector<BidiUtils::VisualOrigin> origins;
+  ASSERT_TRUE(BidiUtils::applyBidiVisual("ab אב cd", visual, -1, &origins));
+  ASSERT_EQ(origins.size(), 8u);
+  EXPECT_EQ(origins[3].logicalByte, 5u);
+  EXPECT_EQ(origins[4].logicalByte, 3u);
+  EXPECT_TRUE(origins[3].rtl);
+  EXPECT_TRUE(origins[4].rtl);
+}

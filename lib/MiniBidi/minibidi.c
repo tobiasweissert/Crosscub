@@ -553,6 +553,7 @@ int do_bidi(bool autodir, int paragraphLevel, bidi_char* line, int count) {
     resLevel = paragraphLevel;
 
   /* Fast path: pure LTR line with LTR paragraph — nothing to reorder */
+  for (i = 0; i < count; i++) line[i].rtl = 0;
   if (!hasRTL && !paragraphLevel) return 0;
 
   /* ── X1–X8: compute embedding levels ── */
@@ -889,8 +890,10 @@ int do_bidi(bool autodir, int paragraphLevel, bidi_char* line, int count) {
   }
 
   /* ── L4: mirror characters in RTL runs (while still in logical order, before L2 reorders line[]) ── */
-  for (i = 0; i < count; i++)
+  for (i = 0; i < count; i++) {
+    line[i].rtl = levels[i] & 1;
     if (levels[i] & 1) line[i].wc = mirror(line[i].wc);
+  }
 
   /* ── L2: reverse from highest level down to lowest odd ── */
   uchar max_level = (uchar)paragraphLevel, min_odd = 255;

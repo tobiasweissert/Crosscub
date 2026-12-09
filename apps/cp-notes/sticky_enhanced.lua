@@ -47,9 +47,17 @@ local function newnote()
  end end
  notice='Library full: all 8 cards are reserved.';redraw()
 end
+local createSave
 local function method()
  if choice==3 then abandon();return end
  if choice==2 then screen='voice_language';choice=1
+ elseif smudge.keyboard_snapshot then
+  editor=dofile('dictation_editor.lua')('',function(value)
+   if not value:find('%S') then return false end
+   draft=value;draftPainted=true;createSave()
+   if creating then return false end
+   editor=nil;return true
+  end,N.validate,{new=true,close=function()editor=nil;abandon()end});screen='edit'
  elseif smudge.text_entry_request then
   entry=smudge.text_entry_request('New note','',3072,'text')
   if entry then screen='keyboard' else notice='Keyboard busy. Try again.' end
@@ -62,7 +70,7 @@ local function review(text)
  else draft='';screen='create';choice=1;notice='Empty or invalid note: 3072 bytes / 97 lines.' end
  redraw()
 end
-local function createSave()
+createSave=function()
  if not draftPainted then return end
  if not attempted then
   if not vacant(createSlot) then notice='Card changed. Cancel and try New note again.';redraw();return end
@@ -90,8 +98,8 @@ local function operate()
   if smudge.keyboard_snapshot then
    editor=dofile('dictation_editor.lua')(doc,function(value)
     if not S.save(value) then return false end
-    change(value);editor=nil;screen='note';return true
-   end,N.validate);screen='edit'
+    change(value);S.last=value;editor=nil;screen='note';return true
+   end,N.validate,{new=S.last~=doc,close=function()editor=nil;screen='note';redraw()end});screen='edit'
   else notice='Editing requires updated Sticky firmware' end
  elseif choice==10 then D.cancel();screen='voice_language';choice=1
  elseif save() then loaded=false;screen='library';choice=index end
@@ -157,7 +165,7 @@ end
 function on_draw()
  w,h=smudge.get_bounds();
  if keySettings then keySettings.draw('OpenAI key',F);return end
- if editor then editor.draw('Note '..index,F);return end
+ if editor then editor.draw('Note '..(creating and createSlot or index),F);return end
  hits={};smudge.clear();local title=screen=='library' and 'NOTES' or creating and 'NEW NOTE' or 'NOTE '..index
  if screen=='library' then F.header(title,w) else F.header('',w);F.text(title,16,26,20,true) end
  if not creating and screen~='library' and screen~='voice' and screen~='voice_language' and screen~='model' then
@@ -285,17 +293,17 @@ function on_draw()
   button('KEEP IT',F.box(16,footer.y,(w-44)//2,52),'confirm',1)
   button(pending=='clear' and 'CLEAR DONE' or 'IMPORT',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'confirm',2,true)
  elseif screen=='help' then
-  local prose='NEW NOTE creates a card with the native keyboard or optional Whistle offline dictation. Review then SAVE NEW NOTE, or DISCARD. Only absent cards among 1-8 are reused. Copy note1.md through note8.md into this app folder. Each card accepts 3072 bytes and 97 lines. Use - [ ] task or - [x] task for checkboxes. Touch a row to toggle it. Up and Down choose a line; Left and Right scroll long text. Swipe to turn pages. OPTIONS imports a file, converts a card, or clears checked lines with confirmation. Imports stay unchanged; journals hold your edits. Phone editing and sleep notes require host support.'
+  local prose='NEW NOTE creates a card with the keyboard or optional Whistle offline dictation. Keyboard drafts use Save; Back warns before discarding edits. Offline dictation is reviewed before SAVE NEW NOTE or DISCARD. Only absent cards among 1-8 are reused. Copy note1.md through note8.md into this app folder. Each card accepts 3072 bytes and 97 lines. Use - [ ] task or - [x] task for checkboxes. Touch a row to toggle it. Up and Down choose a line; Left and Right scroll long text. Swipe to turn pages. OPTIONS imports a file, converts a card, or clears checked lines with confirmation. Imports stay unchanged; journals hold your edits. Phone editing and sleep notes require host support.'
   local text=wrap(prose,w-32,10);for i,line in ipairs(text) do if 119+(i-1)*26<h-110 then F.text(line,16,119+(i-1)*26,10) end end
   button('BACK',footer,'back')
  end
- if notice~='' then F.center(notice,F.box(16,h-110,w-32,25),10) end
+ if notice~='' then F.center(notice,F.box(16,87,w-32,25),10) end
 end
 function on_button(btn,pressed)
  if not pressed or closed then return end
  if keySettings then keySettings.button(btn);return end
  if editor then
-  if btn=='back' then editor.cancel();editor=nil;screen='note';redraw()else editor.button(btn)end
+  editor.button(btn)
   return
  end
  if screen=='model' then

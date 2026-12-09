@@ -7,6 +7,7 @@ import tempfile
 import sys
 import hashlib
 import json
+import os
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 p = argparse.ArgumentParser()
@@ -18,6 +19,7 @@ def source_snapshot():
     paths = list((ROOT/'lib/Whistle').rglob('*')) + list((ROOT/'apps/cp-notes').glob('*.lua'))
     paths += list((ROOT/'test/whistle').glob('*')) + list((ROOT/'test/whistle/stubs').rglob('*'))
     paths += list((ROOT/'test/lua_text_entry').rglob('*'))
+    paths += list((ROOT/'test/notes_realtime').rglob('*')) + list((ROOT/'lib/MiniBidi').glob('*'))
     paths += list((ROOT/'test/whistle/model_stubs').rglob('*'))
     paths += list((ROOT/'src/activities/apps/lua').glob('*WhistleModel*'))
     paths += [ROOT/'src/network/HttpDownloader.cpp', ROOT/'src/network/HttpDownloader.h']
@@ -32,7 +34,7 @@ def source_snapshot():
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(paths) if p.is_file()}
 snapshot = source_snapshot()
-subprocess.run([sys.executable,str(ROOT/'test/whistle/model_download.py'),*(['--sanitize'] if a.sanitize else [])],check=True)
+subprocess.run([sys.executable,str(ROOT/'test/whistle/model_download.py'),*(['--sanitize'] if a.sanitize else [])],check=True,env={**os.environ,**({'WHISTLE_TEST_MODEL':a.model} if a.model else {})})
 subprocess.run([sys.executable,str(ROOT/'test/lua_text_entry/run.py'),*(['--sanitize'] if a.sanitize else [])],check=True)
 subprocess.run([sys.executable,str(ROOT/'test/whistle/prepare.py')],check=True)
 subprocess.run([sys.executable,str(ROOT/'test/whistle/version.py')],check=True)

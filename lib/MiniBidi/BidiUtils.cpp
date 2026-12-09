@@ -38,6 +38,7 @@ bool isNaturalDirectionClass(const uchar cls) {
 struct BidiWorkspace {
   bidi_char line[BIDI_MAX_LINE];
   bidi_char shaped[BIDI_MAX_LINE];
+  size_t offsets[BIDI_MAX_LINE + 1];
 };
 
 // Retained after first use to avoid allocation churn on every RTL token.
@@ -105,7 +106,8 @@ bool isTransparentMark(const uint32_t cp) {
   return cp >= 0x0591 && bidi_class(cp) == NSM;
 }
 
-bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
+bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel, std::vector<VisualOrigin>* origins) {
+  if (origins) origins->clear();
   if (!utf8 || !*utf8) return false;
   const std::lock_guard<std::mutex> lock(bidiMutex);
 
@@ -114,6 +116,7 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
   bidi_char* const line = workspace->line;
   bidi_char* const shaped = workspace->shaped;
   int count = 0;
+  auto* offsets = workspace->offsets;
   int lastBase = -1;           // last non-formatter character (mintty's ibase)
   uint8_t pendingJoiners = 0;  // ZWJ/ZWNJ seen since lastBase
   auto* p = reinterpret_cast<const unsigned char*>(utf8);
@@ -123,8 +126,10 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
       return false;
     }
 
+    offsets[count] = reinterpret_cast<const char*>(p) - utf8;
     const uint32_t cp = utf8NextCodepoint(&p);
     if (!cp || cp == REPLACEMENT_GLYPH) break;
+    offsets[count + 1] = reinterpret_cast<const char*>(p) - utf8;
     line[count].origwc = line[count].wc = cp;
     line[count].index = static_cast<uint16_t>(count);
     line[count].joiners = 0;
@@ -160,6 +165,13 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
   // Lam-Alef collapse sentinel and zero-width joining formatters have done
   // their job during shaping and have no glyphs to render.
   const auto filtered = [](const uint32_t cp) { return cp == LIGATURE_PLACEHOLDER || cp == 0x200C || cp == 0x200D; };
+  const auto emit = [&](int index) {
+    if (origins) {
+      const auto logical = shaped[index].index;
+      origins->push_back({offsets[logical], offsets[logical + 1], out.size(), bool(shaped[index].rtl)});
+    }
+    utf8AppendCodepoint(shaped[index].wc, out);
+  };
   for (int i = 0; i < count; i++) {
     const uint32_t cp = shaped[i].wc;
     if (filtered(cp)) continue;
@@ -168,12 +180,17 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
     for (; end < count && matched < 4; ++end)
       if (!isTransparentMark(shaped[end].wc)) matched = shaped[end].wc == U"הוהי"[matched] ? matched + 1 : 5;
     if (matched == 4) {
+      if (origins)
+        for (int k = i; k < end; ++k) {
+          const auto logical = shaped[k].index;
+          origins->push_back({offsets[logical], offsets[logical + 1], out.size(), bool(shaped[k].rtl)});
+        }
       out += "'ה";
       i = end - 1;
       continue;
     }
     if (!isTransparentMark(cp)) {
-      utf8AppendCodepoint(cp, out);
+      emit(i);
       continue;
     }
     // UAX#9 rule L3: reversing an RTL run leaves combining marks *before*
@@ -184,15 +201,15 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel) {
     int j = i;  // [i, j) = the run of marks (and filtered entries)
     while (j < count && (filtered(shaped[j].wc) || isTransparentMark(shaped[j].wc))) j++;
     if (j < count && shaped[j].index < shaped[i].index) {
-      utf8AppendCodepoint(shaped[j].wc, out);
+      emit(j);
       for (int k = j - 1; k >= i; k--) {
-        if (isTransparentMark(shaped[k].wc)) utf8AppendCodepoint(shaped[k].wc, out);
+        if (isTransparentMark(shaped[k].wc)) emit(k);
       }
       i = j;  // base already emitted
     } else {
       // Unreversed (or trailing, base-less) marks already follow their base.
       for (int k = i; k < j; k++) {
-        if (isTransparentMark(shaped[k].wc)) utf8AppendCodepoint(shaped[k].wc, out);
+        if (isTransparentMark(shaped[k].wc)) emit(k);
       }
       i = j - 1;
     }

@@ -2,6 +2,8 @@
 """Production model installer + production HTTP, real local SD files; hardware/HTTP fixture."""
 import os,pathlib,subprocess,tempfile,sys
 R=pathlib.Path(__file__).resolve().parents[2]
+model=pathlib.Path(os.environ.get('WHISTLE_TEST_MODEL',str(R.parent/'host-data/crosscub-whistle/models/whistle_d4.cact')))
+assert model.is_file(), 'Set WHISTLE_TEST_MODEL to the pinned real model'
 flags=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie'] if '--sanitize' in sys.argv else []
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'],prefix='model-install-') as td:
  out=pathlib.Path(td)
@@ -14,4 +16,4 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'],prefix='model-install-
  subprocess.run(['gcc','-O1','-DLUA_USE_POSIX',*flags,'-I'+str(R/'lib/Lua/src'),str(R/'test/whistle/lua_host.c'),*objects,'-lm','-o',str(out/'lua')],check=True)
  subprocess.run([str(out/'lua'),str(R/'test/whistle/notes_model.lua')],cwd=R/'apps/cp-notes',check=True,timeout=120)
  subprocess.run(cmd,check=True)
- subprocess.run([str(out/'model'),str(out/'sd'),'/root/github/host-data/crosscub-whistle/models/whistle_d4.cact'],check=True,timeout=120)
+ subprocess.run([str(out/'model'),str(out/'sd'),str(model)],check=True,timeout=120)

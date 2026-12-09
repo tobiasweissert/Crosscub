@@ -5,7 +5,7 @@ No field/header/keyboard layout is reimplemented. Extracted bodies are hash-boun
 """
 from pathlib import Path
 import argparse, hashlib, json, re, subprocess, struct, zlib, os
-p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--sanitize',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--sanitize',action='store_true');p.add_argument('--notes-editor',action='store_true');a=p.parse_args()
 r=Path(__file__).resolve().parents[2];o=a.output.resolve();o.mkdir(parents=True,exist_ok=True)
 def read(s):return (r/s).read_text()
 def strip(s):return re.sub(r'^\s*#(?:include|pragma once).*$', '', s, flags=re.M)
@@ -84,19 +84,41 @@ code+='namespace keyboard_layouts{struct Info{freeink::ui::KeyboardLayoutId id;}
 source=read('src/activities/util/KeyboardEntryActivity.cpp');ids=sorted(set(re.findall(r'STR_[A-Z_]+',source)))
 code+='enum{'+','.join(ids)+'};\nconst char*tr(int id){switch(id){case STR_OK_BUTTON:return "OK";case STR_KEY_SHIFT:return "Shift";case STR_KEY_MODE_ABC:return "abc";case STR_KEY_MODE_SYMBOLS:return "123";default:return "";}}\n'
 code+=strip(read('src/activities/util/KeyboardEntryActivity.h')).replace(' private:', ' public:')+'\n'
-code+='static int observedCursorY,observedBottom;static bool observedCursorFound;\n'
+code+='static int observedCursorX,observedCursorY,observedBottom;static bool observedCursorFound;\n'
 # Observation only; all production render/layout/hit/loop statements stay intact.
-source=strip(source).replace('  const int fieldWidth =','  observedCursorFound=cursorDrawn; observedCursorY=cursorLineY; observedBottom=inputTopY+inputHeight+lineHeight;\n  const int fieldWidth =')
-code+=source+'\n'+init+'\n'+read('test/lua_text_entry/keyboard_activity_cases.cpp')
+source=strip(source).replace('  const int fieldWidth =','  observedCursorFound=cursorDrawn; observedCursorX=cursorPixelX; observedCursorY=cursorLineY; observedBottom=inputTopY+inputHeight+lineHeight;\n  const int fieldWidth =')
+code+=source+'\n'+init+'\n'
+luaObjects=[]
+if a.notes_editor:
+ code=code.replace('struct MappedInputManager{enum','struct MappedInputManager{MappedInputManager()=default;MappedInputManager(GPIO&,GfxRenderer&){}enum')
+ code+='extern "C" {\n#include "lualib.h"\n}\n'
+ code+=strip(read('src/activities/apps/lua/LuaKeyboardPaint.h'))
+ lua=read('src/activities/apps/lua/LuaRunner.cpp')
+ code+='static inline int getInt(lua_State* L,int idx){return static_cast<int>(std::round(luaL_checknumber(L,idx)));}\n'
+ for fn in ['rect','roundedRect','getBounds']:
+  code+=function(lua,'int LuaRunner::l_'+fn+'(').replace('LuaRunner::','')+'\n'
+ f=function(lua,'int LuaRunner::l_drawSprite(')
+ loop=f[f.index('  auto& renderer = s_activeRunner->renderer_;'):f.rindex('  return 0;')]
+ code+='static int bitmap(lua_State* L){int x=getInt(L,1),y=getInt(L,2),w=getInt(L,3),h=getInt(L,4);size_t n;size_t stride=(size_t(w)+7)/8;const auto*spriteData=reinterpret_cast<const uint8_t*>(luaL_checklstring(L,5,&n));luaL_argcheck(L,w>0&&h>0&&n>=size_t((w+7)/8)*h,5,"raw bitmap required");bool inverted=lua_toboolean(L,6),dither=lua_toboolean(L,7);'+loop+'return 0;}\n'
+ code+=read('test/notes_realtime/editor_render.inc')
+ for src in sorted((r/'lib/Lua/src').glob('*.c')):
+  if src.name in ['lua.c','luac.c']:continue
+  obj=o/(src.stem+'.o');subprocess.run(['cc','-O1',*(['-fsanitize=address,undefined','-fno-omit-frame-pointer']if a.sanitize else []),'-I'+str(src.parent),'-c',str(src),'-o',str(obj)],check=True);luaObjects.append(obj)
+else:code+=read('test/lua_text_entry/keyboard_activity_cases.cpp')
 (o/'activity.cpp').write_text(code)
 subprocess.run([*flags,'-c',str(o/'activity.cpp'),'-o',str(o/'activity.o')],check=True)
 subprocess.run([*flags,'-c',str(sdk/'src/FreeInkUI.cpp'),'-o',str(o/'ui.o')],check=True)
-subprocess.run(['c++',*(['-fsanitize=address,undefined']if a.sanitize else []),'-Wl,--gc-sections',str(o/'activity.o'),str(o/'ui.o'),*map(str,objects),'-lm','-o',str(o/'activity')],check=True)
-rc=subprocess.run([str(o/'activity'),str(o)]).returncode
+subprocess.run(['c++',*(['-fsanitize=address,undefined']if a.sanitize else []),'-Wl,--gc-sections',str(o/'activity.o'),str(o/'ui.o'),*map(str,objects+luaObjects),'-lm','-ldl','-o',str(o/'activity')],check=True)
+if a.notes_editor:
+ rc=0
+ for width in [480,800]:
+  result=subprocess.run([str(o/'activity'),str(r/'test/notes_realtime/editor_scene.lua'),str(width)],cwd=r/'apps/cp-notes',env={**os.environ,'NOTES_CAPTURE_DIR':str(o)}).returncode
+  rc=rc or result
+else:rc=subprocess.run([str(o/'activity'),str(o)]).returncode
 for pgm in o.glob('activity-*.pgm'):
  _,size,_,pix=pgm.read_bytes().split(b'\n',3);w,h=map(int,size.split())
  def chunk(k,d):return struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
  pgm.with_suffix('.png').write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,0,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(b'\0'+pix[y*w:(y+1)*w]for y in range(h))))+chunk(b'IEND',b''))
-inputs={str(f.relative_to(r)):hashlib.sha256(f.read_bytes()).hexdigest()for f in [r/'src/activities/util/KeyboardEntryActivity.cpp',r/'src/activities/util/KeyboardEntryActivity.h',r/'src/components/themes/BaseTheme.cpp',r/'src/components/TouchHeaderBackButton.cpp',Path(__file__),r/'test/lua_text_entry/keyboard_activity_cases.cpp']}
+inputs={str(f.relative_to(r)):hashlib.sha256(f.read_bytes()).hexdigest()for f in sorted(set([r/c['source'] for c in recipe]+[r/'src/activities/util/KeyboardEntryActivity.cpp',r/'src/activities/util/KeyboardEntryActivity.h',r/'src/activities/apps/lua/LuaKeyboardPaint.h',r/'lib/MiniBidi/BidiUtils.h',r/'lib/MiniBidi/minibidi.h',r/'src/components/themes/BaseTheme.cpp',r/'src/components/TouchHeaderBackButton.cpp',Path(__file__),r/'test/lua_text_entry/keyboard_activity_cases.cpp']+([r/'test/notes_realtime/editor_render.inc',r/'test/notes_realtime/editor_scene.lua']+[f for f in (r/'apps/cp-notes').rglob('*') if f.is_file()]if a.notes_editor else [])))}
 (o/'receipt.json').write_text(json.dumps({'exit':rc,'inputs':inputs,'amalgamation_sha256':hashlib.sha256(code.encode()).hexdigest(),'boundary':__doc__,'captures':[str(f)for f in o.glob('activity-*.png')]},indent=2)+'\n')
 raise SystemExit(rc)
