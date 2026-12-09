@@ -18,6 +18,9 @@ def source_snapshot():
     paths = list((ROOT/'lib/Whistle').rglob('*')) + list((ROOT/'apps/cp-notes').glob('*.lua'))
     paths += list((ROOT/'test/whistle').glob('*')) + list((ROOT/'test/whistle/stubs').rglob('*'))
     paths += list((ROOT/'test/lua_text_entry').rglob('*'))
+    paths += list((ROOT/'test/whistle/model_stubs').rglob('*'))
+    paths += list((ROOT/'src/activities/apps/lua').glob('*WhistleModel*'))
+    paths += [ROOT/'src/network/HttpDownloader.cpp', ROOT/'src/network/HttpDownloader.h']
     paths += list((ROOT/'src/activities/apps/lua').glob('LuaTextEntry*'))
     paths += [ROOT/p for p in ['src/activities/util/KeyboardEntryActivity.cpp','src/activities/util/KeyboardEntryActivity.h',
         'src/components/KeyboardAppearance.h','src/components/KeyboardAppearance.cpp','platformio.ini','apps/catalog.json','apps/cp-notes/manifest.json',
@@ -29,6 +32,7 @@ def source_snapshot():
     return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(paths) if p.is_file()}
 snapshot = source_snapshot()
+subprocess.run([sys.executable,str(ROOT/'test/whistle/model_download.py'),*(['--sanitize'] if a.sanitize else [])],check=True)
 subprocess.run([sys.executable,str(ROOT/'test/lua_text_entry/run.py'),*(['--sanitize'] if a.sanitize else [])],check=True)
 subprocess.run([sys.executable,str(ROOT/'test/whistle/prepare.py')],check=True)
 subprocess.run([sys.executable,str(ROOT/'test/whistle/version.py')],check=True)
@@ -76,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='whistle-', dir=str(ROOT / 'test/whistle
                     str(ROOT/'src/hal/NotesMicrophone.cpp'),'-DCROSSCUB_WHISTLE=1',str(ROOT/'test/whistle/binding.cpp'),
                     str(ROOT/'src/activities/apps/lua/Dictation.cpp'),*objects,'-lm','-o',str(binding)],check=True)
     subprocess.run([str(binding)],check=True)
-    for script in ['notes.lua', 'notes_ui.lua', 'notes_touch.lua', 'notes_storage.lua', 'notes_creation.lua', '../crossplay_ports/notes.lua']:
+    for script in ['notes.lua', 'notes_ui.lua', 'notes_touch.lua', 'notes_storage.lua', 'notes_creation.lua', 'notes_model.lua', '../crossplay_ports/notes.lua']:
         subprocess.run([str(lua), str(ROOT/'test/whistle'/script)], cwd=ROOT/'apps/cp-notes', check=True)
 assert source_snapshot()==snapshot, 'Production source changed during qualification; repeat the complete gate'
 print('Production snapshot SHA256='+hashlib.sha256(json.dumps(snapshot,sort_keys=True).encode()).hexdigest())

@@ -473,7 +473,10 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     return fileOpen;
   };
 
-  sink.write = [&](const uint8_t* data, size_t len) { return openOutputFile() && file.write(data, len) == len; };
+  sink.write = [&](const uint8_t* data, size_t len) {
+    return (!options.maxBytes || (sink.downloaded <= options.maxBytes && len <= options.maxBytes - sink.downloaded)) &&
+           openOutputFile() && file.write(data, len) == len;
+  };
 
   DownloadError result =
       runGet(url, username, password, options.authorizationOrigin, sink, bufferSize, options.transport);
@@ -487,7 +490,11 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     sink.resumeOffset = 0;
     sink.downloaded = 0;
     sink.total = 0;
-    sink.write = [&](const uint8_t* data, size_t len) { return openOutputFile() && file.write(data, len) == len; };
+    sink.write = [&](const uint8_t* data, size_t len) {
+      return (!options.maxBytes ||
+              (sink.downloaded <= options.maxBytes && len <= options.maxBytes - sink.downloaded)) &&
+             openOutputFile() && file.write(data, len) == len;
+    };
     result = runGet(url, username, password, options.authorizationOrigin, sink, bufferSize, options.transport);
   }
 

@@ -63,6 +63,11 @@ eInk refresh, recording timing/acoustics or paid-provider execution.
 - Normal Sticky firmware 2.0.7 includes Whistle. Its optional pinned model stays
   on SD at `/.crosscub/models/whistle_d4.cact`; missing or corrupt models fail
   before capture. No automatic recording, model download or offline upload.
+- Notes 0.1.7 exposes Download Whistle model in the offline flow. Crosscub 2.0.8
+  streams to an owned SD staging file, verifies size/SHA-256 and publishes with
+  FAT recovery names. Progress, cancellation, retry and verified-ready are visible.
+  Firmware 2.0.7 instead explains that a new firmware API is required; no nonexistent
+  function is called. Existing app save namespaces and manifest capabilities stay unchanged.
 - Native long-draft field swipes traverse soft wraps and LF in both orientations;
   main's password masking, URL editor, white keyboard, selection and key layouts
   are preserved. Compact/non-Sticky frontends are untouched.

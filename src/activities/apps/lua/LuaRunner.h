@@ -12,6 +12,7 @@
 #include "../../../../lib/AirDrop/browser/LuaLaunch.h"
 #include "Dictation.h"
 #include "LuaTextEntry.h"
+#include "WhistleModelDownload.h"
 #include "network/NotesDictation.h"
 
 extern "C" {
@@ -62,6 +63,7 @@ class LuaRunner {
   bool cooperativeBrowser() const { return browser_ && http_.cooperative; }
   void requestNativeCancel() {
     dictation_.cancel();
+    modelDownload_.cancel();
     renderCancel_.store(true, std::memory_order_relaxed);
     liveDictation_.cancel();
     if (cooperativeBrowser()) {
@@ -73,8 +75,13 @@ class LuaRunner {
   bool networkEnabled() const { return http_.allowed; }
   const http::Domains& networkDomains() const { return http_.domains; }
 
-  void closeDictation() { dictation_.close(); }
-  bool preventAutoSleep() const { return dictation_.busy() || preventAutoSleep_.load(std::memory_order_relaxed); }
+  void closeDictation() {
+    dictation_.close();
+    modelDownload_.close();
+  }
+  bool preventAutoSleep() const {
+    return dictation_.busy() || modelDownload_.busy() || preventAutoSleep_.load(std::memory_order_relaxed);
+  }
   void setPreventAutoSleep(bool prevent) { preventAutoSleep_.store(prevent, std::memory_order_relaxed); }
 
   std::shared_ptr<TextEntrySession> textEntrySession() const { return textEntry_; }
@@ -90,6 +97,7 @@ class LuaRunner {
   NotesDictation liveDictation_;
   http::Session http_{http::platformExecutor()};
   Dictation dictation_;
+  WhistleModelDownload modelDownload_;
   bool resolvePath(const char* path, std::string& result) const;
   lua_State* L = nullptr;
   bool browser_ = false;

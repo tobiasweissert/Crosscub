@@ -1,6 +1,8 @@
 #include "Dictation.h"
 
 #include <cstring>
+
+#include "WhistleModelLease.h"
 #if defined(CROSSCUB_WHISTLE) && !defined(SIMULATOR)
 #include <Arduino.h>
 #include <HalStorage.h>
@@ -44,7 +46,11 @@ constexpr const char* modelPath = "/.crosscub/models/whistle_d4.cact";
 }  // namespace
 bool Dictation::supported() { return true; }
 bool Dictation::start(int language) {
-  if (busy() || (language != 0 && language != 1) || !notes::microphone::acquire()) return false;
+  if (busy() || (language != 0 && language != 1) || !whistleModel::acquire()) return false;
+  if (!notes::microphone::acquire()) {
+    whistleModel::release();
+    return false;
+  }
   language_ = language;
   text_[0] = error_[0] = 0;
   cancelled_.store(false);
@@ -57,6 +63,7 @@ bool Dictation::start(int language) {
     std::strcpy(error_, "Not enough memory for speech worker.");
     phase_.store(5);
     notes::microphone::release(true);
+    whistleModel::release();
     done_.store(true, std::memory_order_release);
     return false;
   }
@@ -92,6 +99,7 @@ int Dictation::readModel(void* ptr, size_t off, void* dst, size_t n) {
 void Dictation::worker(void* ptr) {
   auto* self = static_cast<Dictation*>(ptr);
   self->run();
+  whistleModel::release();
   self->done_.store(true, std::memory_order_release);
   vTaskDelete(nullptr);
 }

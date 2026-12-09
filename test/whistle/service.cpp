@@ -3,6 +3,7 @@
 
 #include "Dictation.h"
 #include "TestPlatform.h"
+#include "WhistleModelLease.h"
 #include "WhistleOffline.h"
 // Lifecycle fixture only: hardware, SHA and inference are controlled here.
 // Real model inference and checksum rejection run independently in host.c.
@@ -20,6 +21,9 @@ int main() {
   ink::Dictation d;
   assert(d.supported());
   assert(!d.start(9));
+  assert(ink::whistleModel::acquire());
+  assert(!d.start(0) && micBegins == 0 && !powered);
+  ink::whistleModel::release();
   assert(d.start(0));
   assert(d.busy());
   assert(micBegins == 0);

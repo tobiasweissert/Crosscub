@@ -1102,9 +1102,9 @@
     {
       "id": "cp-notes",
       "name": "Notes",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "author": "CrossPlay contributors; Lua port",
-      "description": "Local notes, checklists, manual imports and New note creation. Preserves on-device OpenAI key settings, cursor selection and live dictation; Crosscub 2.0.7 adds reviewed offline English/German dictation with an optional SD model. Read PARITY.md for limitations.",
+      "description": "Local notes, checklists and New note creation. Preserves keyboard, OpenAI editing and journals. Crosscub 2.0.8 adds an explicit verified Whistle SD model download with progress/cancel; older firmware retains manual SD setup.",
       "files": [
         "IMPORT.txt",
         "LICENSE-CrossPlay.txt",

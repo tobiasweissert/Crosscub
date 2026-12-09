@@ -4,13 +4,21 @@ local doc,lines,index,selected,screen,choice='',{},1,1,'library',1
 -- Only a card loaded through load() owns the document and journal sequence.
 local loaded=false
 local editor,keySettings
+local hits={}
+local modelState,modelBytes,modelTotal,modelError,modelBusy='missing',0,14515887,'',false
+local function modelSupported()return smudge.whistle_model_check and smudge.whistle_model_download and smudge.whistle_model_poll and smudge.whistle_model_cancel end
+local function setupModel()
+ D.cancel();screen='model';modelState='checking';modelError=''
+ if modelSupported() then smudge.whistle_model_check() else modelState='unavailable' end
+ hits={};smudge.request_update()
+end
 local creating=false;local draft='';local entry;local createSlot;local attempted=false;local draftPainted=false
 -- shortcut: eight journal cards; creation uses only truly absent slots, never empty/corrupt imports.
 local function vacant(i)
  if not smudge.file_exists then return false end
  return not smudge.file_exists('note'..i..'.md') and not smudge.file_exists('note-'..i..'-a.dat') and not smudge.file_exists('note-'..i..'-b.dat')
 end
-local hits={};local summaries={};local pages={};local viewPage=1;local pageAnchor=0;local closed=false;local original;local offset=0;local notice='';local w,h=480,800;local margin=25;local pageRows=8;local pending=''
+local summaries={};local pages={};local viewPage=1;local pageAnchor=0;local closed=false;local original;local offset=0;local notice='';local w,h=480,800;local margin=25;local pageRows=8;local pending=''
 local function save()
  if not loaded then return true end
  collectgarbage('collect')
@@ -151,7 +159,7 @@ function on_draw()
  if editor then editor.draw('Note '..index,F);return end
  hits={};smudge.clear();local title=screen=='library' and 'NOTES' or creating and 'NEW NOTE' or 'NOTE '..index
  if screen=='library' then F.header(title,w) else F.header('',w);F.text(title,16,26,20,true) end
- if not creating and screen~='library' and screen~='voice' and screen~='voice_language' then
+ if not creating and screen~='library' and screen~='voice' and screen~='voice_language' and screen~='model' then
   smudge.rect(w-79,5,66,66,true,false);smudge.bitmap(w-62,22,32,32,F.settings,false)
   hit(F.box(w-79,5,66,66),'menu')
  end
@@ -229,7 +237,27 @@ function on_draw()
   button('SAVE NEW NOTE',F.box(16,footer.y,(w-44)//2,52),'create_save')
   button('DISCARD',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'create_cancel',nil,true)
   draftPainted=true
+ elseif screen=='model' then
+  local message=modelState=='unavailable' and 'In-app model download needs Crosscub 2.0.8 Sticky firmware. Updating Notes alone is not enough. Manual SD installation still works.'
+   or modelState=='ready' and 'Whistle model verified and ready. Return and choose English or Deutsch to record. Nothing records automatically.'
+   or modelState=='checking' and 'Checking SD model. Microphone is off.'
+   or modelState=='verifying' and 'Verifying SHA-256 on SD. Microphone is off.'
+   or modelState=='downloading' and 'Downloading Whistle to SD. Keep Wi-Fi connected and the card inserted. Microphone is off.'
+   or modelState=='cancelled' and 'Download cancelled. Existing model is unchanged. You can retry.'
+   or modelError~='' and modelError or 'Whistle model is optional for offline speech. Download once (14.5 MB). Wi-Fi and a writable SD card are required.'
+  local rows=wrap(message,w-32,14)
+  for i,line in ipairs(rows)do F.text(line,16,119+(i-1)*26,14)end
+  if modelState=='downloading' or modelState=='verifying' then
+   F.center(string.format('%.1f / %.1f MB',modelBytes/1000000,modelTotal/1000000),F.box(16,h-208,w-32,26),14)
+   progress(F.box(16,h-174,w-32,16),math.floor(math.min(modelBytes,modelTotal)/modelTotal*1000),1000)
+  end
+  if modelBusy then button('CANCEL DOWNLOAD',footer,'model_cancel',nil,true)
+  else
+   if modelSupported() and modelState~='ready' then button('Download Whistle model',F.box(16,h-144,w-32,56),'model_download')end
+   button('BACK',footer,'model_back',nil,true)
+  end
  elseif screen=='voice_language' then
+  button('Download Whistle model',footer,'model_setup',nil,choice~=4)
   for i,label in ipairs({'ENGLISH','DEUTSCH','BACK'}) do
    local b=F.box(16,119+(i-1)*76,w-32,64);button(label,b,'voice_language',i,i~=choice)
   end
@@ -247,7 +275,8 @@ function on_draw()
   else
    local message=D.state=='recording' and 'Listening (up to 4 seconds). STOP when finished.' or D.state=='loading' and 'Checking local SD model. Microphone is off.' or D.state=='transcribing' and 'Transcribing offline. Please wait.' or D.error
    F.sheet(message,F.box(16,119,w-32,h-260))
-   if D.state=='recording' then button('STOP',F.box(16,footer.y,(w-44)//2,52),'voice_stop')end
+   if D.state=='recording' then button('STOP',F.box(16,footer.y,(w-44)//2,52),'voice_stop')
+   elseif D.state=='error' then button('MODEL SETUP',F.box(16,footer.y,(w-44)//2,52),'model_setup',nil,true)end
    button('CANCEL',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'voice_cancel',nil,true)
   end
  elseif screen=='confirm' then
@@ -267,6 +296,14 @@ function on_button(btn,pressed)
  if editor then
   if btn=='back' then editor.cancel();editor=nil;screen='note';redraw()else editor.button(btn)end
   return
+ end
+ if screen=='model' then
+  if btn=='back' then
+   if modelBusy and smudge.whistle_model_cancel then smudge.whistle_model_cancel()else screen='voice_language';choice=1 end
+  elseif btn=='confirm' and not modelBusy and modelState~='ready' and modelSupported() then
+   if not smudge.whistle_model_download() then modelError='Download unavailable: enable networking in Settings or wait for speech to finish.';modelState='error' end
+  end
+  redraw();return
  end
  if screen=='create' then
   if btn=='back' then abandon()
@@ -298,10 +335,11 @@ function on_button(btn,pressed)
  elseif screen=='voice_language' then
   hits={};reviewPainted=false
   if btn=='back' then screen=creating and 'create' or 'note'
-  elseif btn=='up' then choice=(choice-2)%3+1
-  elseif btn=='down' then choice=choice%3+1
+  elseif btn=='up' then choice=(choice-2)%4+1
+  elseif btn=='down' then choice=choice%4+1
   elseif btn=='confirm' then
-   if choice==3 then screen=creating and 'create' or 'note'
+   if choice==4 then setupModel();return
+   elseif choice==3 then screen=creating and 'create' or 'note'
    elseif D.start(choice==1 and 'en' or 'de') then screen='voice';voicePage=1;notice=''
    else notice=D.error;screen=creating and 'create' or 'note';choice=1 end
   end
@@ -349,7 +387,11 @@ function on_touch(x,y,event)
  if editor then editor.touch(x,y);return end
  local item=F.at(hits,x,y);if not item then return end
  local action=item.action;local value=item.value
- if action=='new' then newnote()
+ if action=='model_setup' then setupModel();return
+ elseif action=='model_download' then on_button('confirm',true);return
+ elseif action=='model_cancel' then if smudge.whistle_model_cancel then smudge.whistle_model_cancel()end;return
+ elseif action=='model_back' then on_button('back',true);return
+ elseif action=='new' then newnote()
  elseif action=='create_method' then choice=value;method()
  elseif action=='create_save' then on_button('confirm',true)
  elseif action=='create_cancel' then abandon()
@@ -386,7 +428,13 @@ function on_update()
   if state=='done' then entry=nil;review(text)
   elseif state=='cancelled' or state=='missing' then entry=nil;abandon()end
  end
+ if screen=='model' and modelSupported() then
+  local state,bytes,total,err,busy=smudge.whistle_model_poll()
+  if state~=modelState or bytes~=modelBytes or err~=modelError or busy~=modelBusy then
+   modelState,modelBytes,modelTotal,modelError,modelBusy=state,bytes,total,err,busy;redraw()
+  end
+ end
  if screen=='voice' and D.update() then reviewPainted=false;redraw()end
 end
-function on_exit()if keySettings then keySettings.cancel();keySettings=nil end;if editor then editor.cancel();editor=nil end;if entry then smudge.text_entry_cancel(entry);entry=nil end;D.cancel();if loaded then save() end;closed=true;if original then pcall(smudge.set_orientation,original) end end
+function on_exit()if smudge.whistle_model_cancel then smudge.whistle_model_cancel()end;if keySettings then keySettings.cancel();keySettings=nil end;if editor then editor.cancel();editor=nil end;if entry then smudge.text_entry_cancel(entry);entry=nil end;D.cancel();if loaded then save() end;closed=true;if original then pcall(smudge.set_orientation,original) end end
 return {state=function()return doc,lines,screen,index end,hits=function()return hits end,pages=function()return pages,viewPage end}

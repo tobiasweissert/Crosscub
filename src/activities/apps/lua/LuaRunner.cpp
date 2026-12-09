@@ -28,6 +28,7 @@
 #include "LuaNotesDictation.h"
 #include "LuaRuntime.h"
 #include "LuaTextEntryBinding.h"
+#include "LuaWhistleModel.h"
 #include "MappedInputManager.h"
 #include "Memory.h"
 #include "components/TouchRegistry.h"
@@ -288,6 +289,7 @@ void LuaRunner::shutdown() {
   liveDictation_.close();
   images_.close();
   dictation_.close();
+  modelDownload_.close();
   browserFile_.close();
   browserFilePath_.clear();
   browserDirectory_.close();
@@ -308,6 +310,7 @@ void LuaRunner::shutdown() {
 
 void LuaRunner::setError(const char* msg) {
   dictation_.cancel();
+  modelDownload_.cancel();
   liveDictation_.cancel();
   if (launchBinding_.launch) {
     launchBinding_.launch->failAttempt(launchBinding_.attempt, airdrop::browser::LaunchError::ScriptFailed);
@@ -541,6 +544,7 @@ void LuaRunner::onSwipe(const char* dir) {
 
 void LuaRunner::onExit() {
   dictation_.cancel();
+  modelDownload_.cancel();
   liveDictation_.cancel();
   onTouchRelease();
   if (!L || hasError_) return;
@@ -636,6 +640,7 @@ void LuaRunner::registerSmudgeApi() {
 
   keyboard::registerPaint(L, renderer_);
   if (appId_ == "cp-notes") {
+    registerWhistleModel(L, modelDownload_);
     registerNotesDictation(L, liveDictation_);
     lua_pushcfunction(L, [](lua_State* L) {
       auto* runner = s_activeRunner;
