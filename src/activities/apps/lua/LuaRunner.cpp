@@ -129,6 +129,11 @@ void* LuaRunner::customLuaAlloc(void* ud, void* ptr, size_t osize, size_t nsize)
 
 bool LuaRunner::init() {
   shutdown();
+  wifiConnection_ = std::shared_ptr<WifiConnection>(new (std::nothrow) WifiConnection());
+  if (!wifiConnection_) {
+    setError("Wi-Fi session allocation failed");
+    return false;
+  }
   textEntry_ = std::shared_ptr<TextEntrySession>(new (std::nothrow) TextEntrySession());
   if (!textEntry_) {
     setError("Text entry allocation failed");
@@ -281,6 +286,7 @@ bool LuaRunner::setBrowserLaunch(const airdrop::browser::LaunchHandle& launch, u
 }
 
 void LuaRunner::shutdown() {
+  if (wifiConnection_) wifiConnection_->cancel();
   if (textEntry_) textEntry_->invalidate();
   if (launchBinding_.launch) {
     launchBinding_.launch->failAttempt(launchBinding_.attempt, airdrop::browser::LaunchError::ExitedBeforeAck);
@@ -309,6 +315,7 @@ void LuaRunner::shutdown() {
 }
 
 void LuaRunner::setError(const char* msg) {
+  if (wifiConnection_) wifiConnection_->cancel();
   dictation_.cancel();
   modelDownload_.cancel();
   liveDictation_.cancel();
@@ -543,6 +550,7 @@ void LuaRunner::onSwipe(const char* dir) {
 }
 
 void LuaRunner::onExit() {
+  if (wifiConnection_) wifiConnection_->cancel();
   dictation_.cancel();
   modelDownload_.cancel();
   liveDictation_.cancel();
@@ -599,6 +607,7 @@ int LuaRunner::l_dictationPoll(lua_State* L) {
 
 void LuaRunner::registerSmudgeApi() {
   lua_newtable(L);  // table 'smudge' (and 'ink')
+  registerWifi(L, *wifiConnection_);
   registerTextEntryApi(L, *textEntry_);
   lua_pushcfunction(L, l_dictationStart);
   lua_setfield(L, -2, "dictation_start");

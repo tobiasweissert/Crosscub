@@ -254,6 +254,26 @@ class LuaAppActivityAdapter : public Activity {
     }
     // The modal may wait for rendering; release the VM mutex first.
     ownership.unlock();
+    if constexpr (requires(Runner& r) { r.wifiConnection(); }) {
+      if (!runner_->shouldExit() && !runner_->hasError()) {
+        if (auto connection = runner_->wifiConnection()) {
+          const auto id = connection->takeRequest();
+          if (id) {
+            std::weak_ptr weak(connection);
+            auto wanted = [weak, id] {
+              auto owner = weak.lock();
+              return owner && owner->wanted(id);
+            };
+            auto selector = makeUniqueNoThrow<WifiSelectionActivity>(renderer, mappedInput, true, false, wanted);
+            if (!selector) connection->complete(id, false);
+            else startActivityForResult(std::move(selector), [weak, id](const ActivityResult& result) {
+              if (auto owner = weak.lock()) owner->complete(id, !result.isCancelled && HalLuaHttp::wifiConnected());
+            });
+            return;
+          }
+        }
+      }
+    }
     if constexpr (requires(Runner& r) { r.textEntrySession(); }) {
       if (!runner_->shouldExit() && !runner_->hasError())
         ink::openTextEntryModal(*this, renderer, mappedInput, runner_->textEntrySession());
@@ -285,6 +305,12 @@ class LuaAppActivityAdapter : public Activity {
     {
       std::lock_guard<std::mutex> lock(luaMutex_);
       if (runner_) {
+        if constexpr (requires(Runner& r) { r.wifiConnection(); }) {
+          if (auto connection = runner_->wifiConnection()) {
+            connection->cancel();
+            ownsWifi_ = ownsWifi_ || connection->ownsWifi();
+          }
+        }
         if constexpr (requires(Runner& r) { r.textEntrySession(); }) {
           if (auto session = runner_->textEntrySession()) session->invalidate();
         }

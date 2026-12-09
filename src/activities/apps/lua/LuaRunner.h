@@ -12,6 +12,7 @@
 #include "../../../../lib/AirDrop/browser/LuaLaunch.h"
 #include "Dictation.h"
 #include "LuaTextEntry.h"
+#include "LuaWifi.h"
 #include "WhistleModelDownload.h"
 #include "network/NotesDictation.h"
 
@@ -63,6 +64,7 @@ class LuaRunner {
   bool cooperativeBrowser() const { return browser_ && http_.cooperative; }
   void requestNativeCancel() {
     dictation_.cancel();
+    if (wifiConnection_) wifiConnection_->cancel();
     modelDownload_.cancel();
     renderCancel_.store(true, std::memory_order_relaxed);
     liveDictation_.cancel();
@@ -85,9 +87,11 @@ class LuaRunner {
   void setPreventAutoSleep(bool prevent) { preventAutoSleep_.store(prevent, std::memory_order_relaxed); }
 
   std::shared_ptr<TextEntrySession> textEntrySession() const { return textEntry_; }
+  std::shared_ptr<WifiConnection> wifiConnection() const { return wifiConnection_; }
 
  private:
   std::shared_ptr<TextEntrySession> textEntry_;
+  std::shared_ptr<WifiConnection> wifiConnection_;
   GfxRenderer& renderer_;
   MappedInputManager& input_;
   std::string appDir_;

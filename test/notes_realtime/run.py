@@ -8,6 +8,7 @@ if a.json_include is None:
 if a.json_include is None or not (a.json_include/'ArduinoJson.h').is_file():
  raise SystemExit('Set ARDUINOJSON_INCLUDE to the installed pinned ArduinoJson/src; no downloads performed')
 env={**os.environ,'ASAN_OPTIONS':'detect_leaks=1','UBSAN_OPTIONS':'halt_on_error=1'}
+subprocess.run([sys.executable,str(ROOT/'test/lua_wifi/run.py'),*(['--sanitize'] if a.sanitize else [])],check=True,env=env,timeout=180)
 failures=[]
 with tempfile.TemporaryDirectory(prefix='notes-editor-render-',dir=os.environ.get('TMPDIR')) as tmp:
  subprocess.run([sys.executable,str(ROOT/'test/lua_text_entry/keyboard_activity.py'),'--notes-editor','--output',tmp,*(['--sanitize'] if a.sanitize else [])],check=True,env=env,timeout=600)

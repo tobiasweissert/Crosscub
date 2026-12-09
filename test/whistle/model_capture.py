@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Replay a hash-qualified existing production raster host against this Notes payload."""
-import pathlib,hashlib,json,shutil,subprocess
+import pathlib,hashlib,json,shutil,subprocess,argparse
 R=pathlib.Path(__file__).resolve().parents[2]
-O=pathlib.Path('/root/github/host-data/crosscub-whistle-model-download/previews')
-H=pathlib.Path('/root/github/host-data/crosscub-whistle/notes-creation/raster')
+p=argparse.ArgumentParser();p.add_argument('--output',type=pathlib.Path,required=True);a=p.parse_args()
+O=a.output
+H=R.parent/'host-data/crosscub-whistle/notes-creation/raster'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def function(s,start):
  i=s.index(start);b=s.index('{',i);level=1;j=b+1

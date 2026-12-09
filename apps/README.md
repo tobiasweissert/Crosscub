@@ -27,6 +27,18 @@ Welcome to the **Crosscub Application Platform**! Crosscub features a lightweigh
 
 ---
 
+## On-demand Wi-Fi (Crosscub 2.0.9)
+
+All Lua apps can request the firmware's native Wi-Fi connection screen without adding a `network` manifest declaration or changing their save namespace:
+
+- `smudge.wifi_connect()` → `true` when accepted (including already connected), `false` when another request is pending or networking is disabled.
+- `smudge.wifi_poll()` → `state, busy, error`. States: `idle`, `connecting`, `connected`, `error`, `cancelled`. Poll in `on_update`; do not spin or block Lua.
+- `smudge.wifi_cancel()` invalidates the pending request. Late results cannot revive it. It does not disconnect a borrowed connection; connections opened for this app are released when the app exits.
+
+Call only on an explicit user action. The firmware first tries saved networks, then retains native network selection as a fallback; no SSID or password crosses the Lua API. Back/Cancel and a two-minute selector deadline return control without starting the caller's operation (native credential-entry children pause selector dispatch). The native screen pauses Lua callbacks while open. On a successful return, consume your own pending intent once in `on_update`, then start the requested operation. Clear that intent on Cancel/Back/exit. The connection API does **not** grant generic HTTP permissions; existing HTTP domain/policy checks still apply. No radio is started merely by launching an offline app.
+
+Feature-detect `smudge.wifi_connect` on older firmware. Notes 0.1.8 uses this API before explicit Whistle Download; 2.0.8 retains its existing manual Settings connection path. Native model verification and microphone admission are unchanged.
+
 ## Architecture Overview
 
 - **Engine:** Sandboxed Lua 5.4 runtime embedded within Crosscub firmware.

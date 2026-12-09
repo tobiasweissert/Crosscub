@@ -30,6 +30,9 @@ namespace fui = freeink::ui;
 namespace {
 
 constexpr fui::ActionId ACTION_ROW = 1;
+TouchActionButtons::Layout connectionCancelLayout(const Rect& screen) {
+  return TouchActionButtons::vertical(Rect{screen.x + 16, screen.y + screen.height - 72, screen.width - 32, 56}, 1);
+}
 
 TouchActionButtons::Layout promptActionLayout(const Rect& screen, const ThemeMetrics& metrics, const int lineHeight) {
   constexpr int totalHeight = TouchActionButtons::kDefaultHeight * 2 + TouchActionButtons::kDefaultGap;
@@ -185,9 +188,11 @@ const char* wifiAuthName(const int authMode) {
 }  // namespace
 
 WifiSelectionActivity::WifiSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                             const bool autoConnect, const bool useReaderButtonHints)
+                                             const bool autoConnect, const bool useReaderButtonHints,
+                                             std::function<bool()> connectionWanted)
     : Activity("WifiSelection", renderer, mappedInput),
       allowAutoConnect(autoConnect),
+      connectionWanted(std::move(connectionWanted)),
       useReaderButtonHints(useReaderButtonHints),
       uiTarget(makeUiTarget(renderer)),
       app(uiTarget, uiTarget.deviceContext()) {}
@@ -216,6 +221,11 @@ void WifiSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user
 
 void WifiSelectionActivity::onEnter() {
   Activity::onEnter();
+  savedConnectionStarted = millis();
+  if (connectionWanted && !connectionWanted()) {
+    onComplete(false);
+    return;
+  }
   LOG_INF("WIFI", "selection enter free=%u maxAlloc=%u stack=%u", ESP.getFreeHeap(), ESP.getMaxAllocHeap(),
           static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   // WiFi startup needs several contiguous driver buffers. Release the SD-font
@@ -236,7 +246,7 @@ void WifiSelectionActivity::onEnter() {
   connectionError.clear();
   enteredPassword.clear();
   usedSavedPassword = false;
-  tearDownWifiOnExit = false;
+  tearDownWifiOnExit = bool(connectionWanted);
   savePromptSelection = 0;
   forgetPromptSelection = 0;
   autoConnecting = false;
@@ -288,6 +298,7 @@ void WifiSelectionActivity::onEnter() {
 
 void WifiSelectionActivity::onExit() {
   Activity::onExit();
+  if (connectionWanted && !connectionWanted()) tearDownWifiOnExit = true;
 
   // Stop any ongoing WiFi scan
   WiFi.scanDelete();
@@ -837,6 +848,19 @@ void WifiSelectionActivity::checkConnectionStatus() {
 }
 
 void WifiSelectionActivity::loop() {
+  if (connectionWanted && (!connectionWanted() || millis() - savedConnectionStarted >= 120000)) {
+    onComplete(false);
+    return;
+  }
+  if (connectionWanted && (state == WifiSelectionState::SCANNING || state == WifiSelectionState::AUTO_CONNECTING ||
+                           state == WifiSelectionState::CONNECTING)) {
+    int x = 0, y = 0;
+    const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+    if (mappedInput.wasScreenTapped(x, y) && TouchActionButtons::indexAt(connectionCancelLayout(safe), x, y) == 0) {
+      onComplete(false);
+      return;
+    }
+  }
   if (TouchHeaderBackButton::wasTapped(mappedInput, renderer)) {
     switch (state) {
       case WifiSelectionState::SCANNING:
@@ -1316,6 +1340,10 @@ void WifiSelectionActivity::renderNetworkList(const Rect* screen, const ThemeMet
 }
 
 void WifiSelectionActivity::renderConnecting(const Rect* screen, const ThemeMetrics* metrics) const {
+  if (connectionWanted) {
+    const char* labels[] = {tr(STR_CANCEL)};
+    TouchActionButtons::draw(renderer, connectionCancelLayout(*screen), labels, 0);
+  }
   const auto height = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = screen->y + (screen->height - height) / 2;
   const Rect textArea{screen->x + metrics->contentSidePadding, screen->y,
@@ -1479,7 +1507,8 @@ void WifiSelectionActivity::renderForgetPrompt(const Rect* screen, const ThemeMe
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, useReaderButtonHints);
 }
 
-void WifiSelectionActivity::onComplete(const bool connected) {
+void WifiSelectionActivity::onComplete(bool connected) {
+  if (connectionWanted && (!connectionWanted() || millis() - savedConnectionStarted >= 120000)) connected = false;
   tearDownWifiOnExit = !connected;
   ActivityResult result;
   result.isCancelled = !connected;

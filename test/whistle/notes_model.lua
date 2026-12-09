@@ -42,6 +42,24 @@ n=7000000;on_update();on_draw();w,h=800,480;on_draw();tap('model_cancel');assert
 state='error';err='SD full. Free at least 15 MB, then retry.';on_update();tap('model_download');assert(downloads==2)
 state='ready';busy=false;n=14515887;on_update();on_draw();assert(recordings==0)
 tap('model_back');on_draw()
+local wifi,connects,wifiCancels='idle',0,0
+smudge.wifi_connect=function()connects=connects+1;wifi='connecting';return true end
+smudge.wifi_poll=function()return wifi,wifi=='connecting',wifi=='error' and 'Check saved Wi-Fi in Settings and retry.' or '' end
+smudge.wifi_cancel=function()wifiCancels=wifiCancels+1;wifi='cancelled'end
+state='missing';busy=false;tap('model_setup');on_update();tap('model_download')
+for i=1,3 do on_update();texts={};on_draw();assert(downloads==2 and table.concat(texts,' '):find('Connecting',1,true))end
+assert(connects==1)
+wifi='connected';on_update();on_update();assert(downloads==3,'connect must continue original download once')
+busy=false;state='missing';on_update();tap('model_download');on_update();tap('model_cancel')
+wifi='connected';on_update();assert(downloads==3 and wifiCancels>0,'cancel must prevent late download')
+tap('model_download');on_update();on_button('back',true);wifi='connected';on_update();assert(downloads==3,'Back must invalidate connecting intent')
+tap('model_download');on_update();wifi='error';on_update();texts={};on_draw();assert(table.concat(texts,' '):find('Settings',1,true) and downloads==3)
+tap('model_download');on_update();wifi='connected';on_update();assert(downloads==4)
+busy=false;state='missing';on_update()
+smudge.wifi_connect=function()connects=connects+1;wifi='connected';return true end
+tap('model_download');on_update();on_update();assert(downloads==5,'already connected must start once')
+busy=false;state='ready';on_update();tap('model_back')
+smudge.wifi_connect=nil;smudge.wifi_poll=nil;smudge.wifi_cancel=nil
 smudge.whistle_model_check=nil;smudge.whistle_model_download=nil;smudge.whistle_model_poll=nil
- tap('model_setup');on_draw();assert(downloads==2);tap('model_back');on_exit()
+ tap('model_setup');on_draw();assert(downloads==5);tap('model_back');on_exit()
 print('PASS actual Notes model setup/download/cancel/retry/ready/no-auto-mic/old-firmware and portrait+landscape geometry')
