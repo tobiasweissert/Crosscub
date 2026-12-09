@@ -7,6 +7,15 @@ local editor,keySettings
 local hits={}
 local modelState,modelBytes,modelTotal,modelError,modelBusy='missing',0,14515887,'',false
 local modelRefusal=''
+local modelWifiPending=false
+local function cancelModelWifi()
+ modelWifiPending=false
+ if smudge.wifi_cancel then smudge.wifi_cancel()end
+end
+local function startModelDownload()
+ if smudge.whistle_model_download() then modelRefusal='';modelBusy=true
+ else modelBusy=false;modelRefusal='Download unavailable: enable networking in Settings or wait for speech to finish.' end
+end
 local function modelSupported()return smudge.whistle_model_check and smudge.whistle_model_download and smudge.whistle_model_poll and smudge.whistle_model_cancel end
 local function setupModel()
  D.cancel();screen='model';modelState='checking';modelError='';modelRefusal=''
@@ -250,6 +259,7 @@ function on_draw()
   local message=modelRefusal~='' and modelRefusal or modelState=='unavailable' and 'In-app model download needs Crosscub 2.0.8 Sticky firmware. Updating Notes alone is not enough. Manual SD installation still works.'
    or modelState=='ready' and 'Whistle model verified and ready. Return and choose English or Deutsch to record. Nothing records automatically.'
    or modelState=='checking' and 'Checking SD model. Microphone is off.'
+   or modelState=='connecting' and 'Connecting Wi-Fi. Trying saved networks; use the native Wi-Fi screen if needed. Cancel stops this download. Microphone is off.'
    or modelState=='verifying' and 'Verifying SHA-256 on SD. Microphone is off.'
    or modelState=='downloading' and 'Downloading Whistle to SD. Keep Wi-Fi connected and the card inserted. Microphone is off.'
    or modelState=='cancelled' and 'Download cancelled. Existing model is unchanged. You can retry.'
@@ -308,10 +318,12 @@ function on_button(btn,pressed)
  end
  if screen=='model' then
   if btn=='back' then
-   if modelBusy and smudge.whistle_model_cancel then smudge.whistle_model_cancel()else screen='voice_language';choice=1 end
+   if modelBusy and smudge.whistle_model_cancel then cancelModelWifi();smudge.whistle_model_cancel();modelBusy=false else screen='voice_language';choice=1 end
   elseif btn=='confirm' and not modelBusy and modelState~='ready' and modelSupported() then
-   if smudge.whistle_model_download() then modelRefusal=''
-   else modelRefusal='Download unavailable: enable networking in Settings or wait for speech to finish.' end
+   if smudge.wifi_connect and smudge.wifi_poll then
+    if smudge.wifi_connect() then modelWifiPending=true;modelState='connecting';modelBusy=true;modelRefusal=''
+    else modelRefusal='Wi-Fi unavailable: enable networking in Settings and retry.' end
+   else startModelDownload()end
   end
   redraw();return
  end
@@ -399,7 +411,7 @@ function on_touch(x,y,event)
  local action=item.action;local value=item.value
  if action=='model_setup' then setupModel();return
  elseif action=='model_download' then on_button('confirm',true);return
- elseif action=='model_cancel' then if smudge.whistle_model_cancel then smudge.whistle_model_cancel()end;return
+ elseif action=='model_cancel' then cancelModelWifi();if smudge.whistle_model_cancel then smudge.whistle_model_cancel()end;modelBusy=false;return
  elseif action=='model_back' then on_button('back',true);return
  elseif action=='new' then newnote()
  elseif action=='create_method' then choice=value;method()
@@ -432,6 +444,7 @@ function on_swipe(dir)
  else on_button(dir,true) end
 end
 function on_update()
+ if closed then return end
  if editor then editor.update()end
  if entry then
   local state,text=smudge.text_entry_poll(entry)
@@ -439,6 +452,12 @@ function on_update()
   elseif state=='cancelled' or state=='missing' then entry=nil;abandon()end
  end
  if screen=='model' and modelSupported() then
+  if modelWifiPending then
+   local state,busy,err=smudge.wifi_poll()
+   if state=='connected' then modelWifiPending=false;startModelDownload()
+   elseif not busy then cancelModelWifi();modelBusy=false;modelState='error';modelRefusal=err~='' and err or 'Wi-Fi cancelled. Retry Download or check saved networks in Settings.' end
+   redraw();return
+  end
   local state,bytes,total,err,busy=smudge.whistle_model_poll()
   if state~=modelState or bytes~=modelBytes or err~=modelError or busy~=modelBusy then
    modelState,modelBytes,modelTotal,modelError,modelBusy=state,bytes,total,err,busy;redraw()
@@ -446,5 +465,5 @@ function on_update()
  end
  if screen=='voice' and D.update() then reviewPainted=false;redraw()end
 end
-function on_exit()if smudge.whistle_model_cancel then smudge.whistle_model_cancel()end;if keySettings then keySettings.cancel();keySettings=nil end;if editor then editor.cancel();editor=nil end;if entry then smudge.text_entry_cancel(entry);entry=nil end;D.cancel();if loaded then save() end;closed=true;if original then pcall(smudge.set_orientation,original) end end
+function on_exit()cancelModelWifi();if smudge.whistle_model_cancel then smudge.whistle_model_cancel()end;if keySettings then keySettings.cancel();keySettings=nil end;if editor then editor.cancel();editor=nil end;if entry then smudge.text_entry_cancel(entry);entry=nil end;D.cancel();if loaded then save() end;closed=true;if original then pcall(smudge.set_orientation,original) end end
 return {state=function()return doc,lines,screen,index end,hits=function()return hits end,pages=function()return pages,viewPage end}
