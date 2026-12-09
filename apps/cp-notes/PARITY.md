@@ -50,3 +50,24 @@ The production host regressions and deterministic native geometry tests do not
 replace on-device checks for both orientations, real-font selection/caret
 contrast, touch positioning, physical buttons, SD fault/power-loss behavior,
 eInk refresh, recording timing/acoustics or paid-provider execution.
+
+## Notes 0.1.6 / Crosscub 2.0.7
+
+- Preserves 0.1.5's on-device OpenAI key settings, editable live transcription,
+  UTF-8 cursor selection, native paint-only keyboard bridge and explicit Save.
+- Adds NEW NOTE → native keyboard / offline English or German dictation →
+  review → SAVE NEW NOTE / DISCARD. Only absent import/journal slots are reused;
+  empty or corrupt existing cards are reserved. Existing save formats are unchanged.
+- Offline dictation appends only after a painted review and explicit approval;
+  it refuses overflow beyond 3072 bytes / 97 lines. Failed saves remain retryable.
+- Normal Sticky firmware 2.0.7 includes Whistle. Its optional pinned model stays
+  on SD at `/.crosscub/models/whistle_d4.cact`; missing or corrupt models fail
+  before capture. No automatic recording, model download or offline upload.
+- Native long-draft field swipes traverse soft wraps and LF in both orientations;
+  main's password masking, URL editor, white keyboard, selection and key layouts
+  are preserved. Compact/non-Sticky frontends are untouched.
+- Physical microphone, German quality, SD latency, heap/stack high-water and
+  sleep/wake remain unqualified; portable tests are not device acceptance.
+- See `docs/development/whistle-offline.md` for model provenance, licensing,
+  preparation and the exact memory/latency envelope. Firmware OTA and the Notes
+  SD package are separate updates; upgrading firmware alone does not update apps.

@@ -5,3 +5,14 @@ Open the card menu and choose Import from note file, then Confirm.
 Imports stay unchanged; edits live in note-N-a.dat/note-N-b.dat journals.
 Export the journal payload after its first newline if you need edited text.
 Back up journals before replacing or removing the app folder.
+
+Notes 0.1.6 / Crosscub 2.0.7 adds NEW NOTE using the native keyboard or
+explicit offline English/German dictation. Existing imports and journals stay
+in place; only truly absent slots among the eight cards can be newly created.
+Review before SAVE NEW NOTE, or DISCARD without writing. A failed save remains
+retryable. Keep all files listed in the cp-notes catalog; do not replace saves.
+For offline speech, install the verified whistle_d4.cact model at
+/.crosscub/models/whistle_d4.cact. No model means a visible error, not a download
+or cloud fallback. Instructions and model/license hashes are in
+https://github.com/tobiasweissert/Crosscub/blob/main/docs/development/whistle-offline.md
+OpenAI key settings, live dictation and existing touch editing are retained.
