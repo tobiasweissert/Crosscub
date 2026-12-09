@@ -168,7 +168,15 @@ bool applyBidiVisual(const char* utf8, std::string& out, int paragraphLevel, std
   const auto emit = [&](int index) {
     if (origins) {
       const auto logical = shaped[index].index;
-      origins->push_back({offsets[logical], offsets[logical + 1], out.size(), bool(shaped[index].rtl)});
+      size_t logicalEnd = offsets[logical + 1];
+      if (shaped[index].origwc == 0x0644 && shaped[index].wc >= 0xFEF5 && shaped[index].wc <= 0xFEFC) {
+        // The ligature owns the absorbed Alef's edge, including intervening marks.
+        int absorbed = index - 1;
+        while (absorbed >= 0 && bidi_class(shaped[absorbed].wc) == NSM) absorbed--;
+        if (absorbed >= 0 && shaped[absorbed].wc == LIGATURE_PLACEHOLDER)
+          logicalEnd = offsets[shaped[absorbed].index + 1];
+      }
+      origins->push_back({offsets[logical], logicalEnd, out.size(), bool(shaped[index].rtl)});
     }
     utf8AppendCodepoint(shaped[index].wc, out);
   };

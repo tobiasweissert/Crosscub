@@ -55,6 +55,14 @@ for _,text in ipairs({'AVATAR Wi ü🙂\n\ntrailing\n',string.rep('a',3072),stri
   e.touch(cx,cy+ch//2);assert(e.cursor==p,'render/touch boundary mismatch '..p..' -> '..e.cursor)
  end
 end
+-- A collapsed Lam-Alef must retain its final logical edge for tap and insertion.
+for _,text in ipairs({'لا','ab لا','لآ','ab لأ','بلإ'})do
+ e=Editor(text,function()return false end,N.validate)
+ draw();local cx,cy,ch=caret()
+ e.touch(cx,cy+ch//2);assert(e.cursor==#text+1,'Lam-Alef end tap '..text..': '..e.cursor)
+ draw();tap('insert') -- use the actual painted key, not direct draft mutation
+ assert(e.value==text..'1','Lam-Alef tap must append through the native key hit')
+end
 local rows=string.rep('ü\n',96)..'tail'
 e=Editor(rows,function()return false end,N.validate)
 for _=1,100 do e.move('up')end

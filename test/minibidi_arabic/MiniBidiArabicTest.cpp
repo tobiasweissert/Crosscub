@@ -260,6 +260,27 @@ TEST(TransparentMark, LettersAndLatinMarksAreNot) {
   EXPECT_FALSE(BidiUtils::isTransparentMark('a'));
 }
 
+TEST(BidiEditorOrigins, LamAlefIncludesAbsorbedLogicalEnd) {
+  for (const auto* text : {"لا", "ab لا", "لآ", "ab لأ", "بلإ", "لَا"}) {
+    std::string normal, mapped;
+    std::vector<BidiUtils::VisualOrigin> origins;
+    ASSERT_TRUE(BidiUtils::applyBidiVisual(text, normal));
+    ASSERT_TRUE(BidiUtils::applyBidiVisual(text, mapped, -1, &origins));
+    EXPECT_EQ(normal, mapped);
+    bool found = false;
+    for (const auto& g : origins) {
+      const auto* p = reinterpret_cast<const unsigned char*>(mapped.c_str() + g.visualByte);
+      const auto cp = utf8NextCodepoint(&p);
+      if (cp >= 0xFEF5 && cp <= 0xFEFC) {
+        found = true;
+        EXPECT_EQ(g.logicalEnd, std::string(text).size()) << text;
+        EXPECT_TRUE(g.rtl);
+      }
+    }
+    EXPECT_TRUE(found) << text;
+  }
+}
+
 TEST(BidiEditorOrigins, MappingPreservesTheRendererStream) {
   for (const auto* text : {"ab אב cd", "שלום עולם", "ab لا cd", "בְּרֵאשִׁית", "יהוה", "AVATAR Wi ü🙂"}) {
     std::string normal, mapped;
