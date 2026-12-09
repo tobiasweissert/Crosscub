@@ -163,6 +163,7 @@ void WhistleModelDownload::run() {
     HttpDownloader::DownloadOptions options;
     options.bufferSize = 4096;
     options.maxBytes = bytes;
+    options.reportUnknownLength = true;
     options.shouldCancel = [this] { return interrupted(); };
     const auto result = HttpDownloader::downloadToFile(
         url, partPath, [this](size_t n, size_t) { downloaded_.store(n); }, nullptr, "", "", options);

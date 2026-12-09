@@ -6,9 +6,10 @@ local loaded=false
 local editor,keySettings
 local hits={}
 local modelState,modelBytes,modelTotal,modelError,modelBusy='missing',0,14515887,'',false
+local modelRefusal=''
 local function modelSupported()return smudge.whistle_model_check and smudge.whistle_model_download and smudge.whistle_model_poll and smudge.whistle_model_cancel end
 local function setupModel()
- D.cancel();screen='model';modelState='checking';modelError=''
+ D.cancel();screen='model';modelState='checking';modelError='';modelRefusal=''
  if modelSupported() then smudge.whistle_model_check() else modelState='unavailable' end
  hits={};smudge.request_update()
 end
@@ -238,7 +239,7 @@ function on_draw()
   button('DISCARD',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'create_cancel',nil,true)
   draftPainted=true
  elseif screen=='model' then
-  local message=modelState=='unavailable' and 'In-app model download needs Crosscub 2.0.8 Sticky firmware. Updating Notes alone is not enough. Manual SD installation still works.'
+  local message=modelRefusal~='' and modelRefusal or modelState=='unavailable' and 'In-app model download needs Crosscub 2.0.8 Sticky firmware. Updating Notes alone is not enough. Manual SD installation still works.'
    or modelState=='ready' and 'Whistle model verified and ready. Return and choose English or Deutsch to record. Nothing records automatically.'
    or modelState=='checking' and 'Checking SD model. Microphone is off.'
    or modelState=='verifying' and 'Verifying SHA-256 on SD. Microphone is off.'
@@ -301,7 +302,8 @@ function on_button(btn,pressed)
   if btn=='back' then
    if modelBusy and smudge.whistle_model_cancel then smudge.whistle_model_cancel()else screen='voice_language';choice=1 end
   elseif btn=='confirm' and not modelBusy and modelState~='ready' and modelSupported() then
-   if not smudge.whistle_model_download() then modelError='Download unavailable: enable networking in Settings or wait for speech to finish.';modelState='error' end
+   if smudge.whistle_model_download() then modelRefusal=''
+   else modelRefusal='Download unavailable: enable networking in Settings or wait for speech to finish.' end
   end
   redraw();return
  end

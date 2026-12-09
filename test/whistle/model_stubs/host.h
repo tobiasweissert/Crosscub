@@ -165,6 +165,7 @@ struct Response {
   int status = 200;
   std::string body = "body", location, auth;
   bool complete = true;
+  int64_t reportedLength = -2;  // -2 reports body size; 0 is chunked/absent length, -1 is SDK header error.
 };
 inline std::vector<Response> responses;
 inline size_t nextResponse = 0;
@@ -210,7 +211,7 @@ inline int64_t esp_http_client_fetch_headers(Client* c) {
   };
   send("Location", c->response.location);
   send("WWW-Authenticate", c->response.auth);
-  return c->response.body.size();
+  return c->response.reportedLength == -2 ? static_cast<int64_t>(c->response.body.size()) : c->response.reportedLength;
 }
 inline int esp_http_client_get_status_code(Client* c) { return c->response.status; }
 inline int esp_http_client_read(Client* c, char* p, size_t n) {

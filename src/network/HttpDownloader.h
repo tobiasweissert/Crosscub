@@ -54,7 +54,8 @@ class HttpDownloader {
     bool resumePartial;
     CancelCallback shouldCancel;
     size_t bufferSize;
-    size_t maxBytes = 0;  // Zero retains the existing unbounded caller contract.
+    size_t maxBytes = 0;               // Zero retains the existing unbounded caller contract.
+    bool reportUnknownLength = false;  // Opt in to bounded byte callbacks with total=0.
     Transport transport;
     // Borrowed only for this synchronous request. Basic credentials are sent
     // only to this origin; empty keeps the request URL as the credential origin.

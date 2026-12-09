@@ -76,15 +76,16 @@ bool isCancelRequested(bool* cancelFlag, const HttpDownloader::CancelCallback& s
 
 class ProgressNotifier {
  public:
-  explicit ProgressNotifier(const HttpDownloader::ProgressCallback& progress) : progress_(&progress) {}
+  explicit ProgressNotifier(const HttpDownloader::ProgressCallback& progress, bool reportUnknownLength)
+      : progress_(&progress), reportUnknownLength_(reportUnknownLength) {}
 
   void setTotal(const size_t total) { total_ = total; }
 
   void notify(size_t downloaded, bool force) {
-    if (!progress_ || !*progress_ || total_ == 0) return;
+    if (!progress_ || !*progress_ || (total_ == 0 && !reportUnknownLength_)) return;
 
     const uint32_t now = millis();
-    if (force || downloaded == total_ || downloaded - lastProgressBytes_ >= PROGRESS_UPDATE_BYTES ||
+    if (force || (total_ > 0 && downloaded == total_) || downloaded - lastProgressBytes_ >= PROGRESS_UPDATE_BYTES ||
         now - lastProgressMs_ >= PROGRESS_UPDATE_MS) {
       lastProgressBytes_ = downloaded;
       lastProgressMs_ = now;
@@ -97,6 +98,7 @@ class ProgressNotifier {
   size_t lastProgressBytes_ = 0;
   uint32_t lastProgressMs_ = 0;
   const HttpDownloader::ProgressCallback* progress_ = nullptr;
+  bool reportUnknownLength_ = false;
 };
 
 struct Sink {
@@ -300,7 +302,7 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
       return HttpDownloader::HTTP_ERROR;
     }
 
-    ProgressNotifier progressNotifier(sink.progress);
+    ProgressNotifier progressNotifier(sink.progress, options && options->reportUnknownLength);
     progressNotifier.setTotal(sink.total);
 #ifdef ESP_ERR_HTTP_EAGAIN
     uint32_t lastReadMs = millis();

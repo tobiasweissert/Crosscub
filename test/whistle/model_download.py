@@ -11,5 +11,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'],prefix='model-install-
  cmd=['g++','-std=c++20','-O1','-g','-Wno-deprecated-declarations','-DCROSSCUB_WHISTLE=1',*flags,
       '-I'+str(R/'lib/Lua/src'),'-I'+str(R/'test/whistle/model_stubs'),'-I'+str(R/'lib/Whistle/include'),'-I'+str(R/'src/activities/apps/lua'),'-I'+str(R/'src'),'-I'+str(R/'src/network'),
       str(R/'test/whistle/model_download.cpp'),str(R/'src/activities/apps/lua/WhistleModelDownload.cpp'),str(R/'src/network/HttpDownloader.cpp'),*objects,'-lm','-ldl','-lcrypto','-o',str(out/'model')]
+ subprocess.run(['gcc','-O1','-DLUA_USE_POSIX',*flags,'-I'+str(R/'lib/Lua/src'),str(R/'test/whistle/lua_host.c'),*objects,'-lm','-o',str(out/'lua')],check=True)
+ subprocess.run([str(out/'lua'),str(R/'test/whistle/notes_model.lua')],cwd=R/'apps/cp-notes',check=True,timeout=120)
  subprocess.run(cmd,check=True)
  subprocess.run([str(out/'model'),str(out/'sd'),'/root/github/host-data/crosscub-whistle/models/whistle_d4.cact'],check=True,timeout=120)

@@ -97,17 +97,75 @@ int main(int argc, char** argv) {
     assert(std::string(d.state()) == "ready");
     assert(requests.empty());
   }
-  // Real expected model bytes, actual SHA implementation and local files, not a synthetic digest.
-  for (auto body : {model.substr(0, model.size() - 1), model + "x", std::string(model.size(), 'x')}) {
-    reset();
-    put(finalPath, "recoverable-corrupt-file");
-    fixture({{200, std::move(body), "", "", true}});
+  reset();
+  fixture({{200, model, "", "", true, 0}});
+  {
+    ink::WhistleModelDownload d;
+    bool partial = false;
+    onRead = [&] {
+      if (d.downloaded() > 0 && d.downloaded() < model.size()) partial = true;
+    };
+    run(d, true);
+    assert(std::string(d.state()) == "ready" && read(disk(finalPath)) == model);
+    assert(partial && "unknown-length model must report partial byte progress before completion");
+    assert(d.downloaded() == model.size());
+    auto* L = luaL_newstate();
+    luaL_openlibs(L);
+    lua_newtable(L);
+    ink::registerWhistleModel(L, d);
+    lua_setglobal(L, "smudge");
+    assert(luaL_dostring(L,
+                         "local s,n,t,e,b=smudge.whistle_model_poll();assert(s=='ready' and n==14515887 and "
+                         "t==14515887 and not b)") == 0);
+    lua_close(L);
+    onRead = nullptr;
+  }
+  reset();
+  put(finalPath, "preserved on header error");
+  fixture({{200, model, "", "", true, -1}});
+  {
     ink::WhistleModelDownload d;
     run(d, true);
-    assert(std::string(d.state()) == "error");
-    assert(read(disk(finalPath)) == "recoverable-corrupt-file");
-    assert(!Storage.exists(partPath));
+    assert(std::string(d.state()) == "error" && d.downloaded() == 0);
+    assert(read(disk(finalPath)) == "preserved on header error");
   }
+  // Generic callers retain silent unknown-length progress; maxBytes is not a claimed response length.
+  reset();
+  assert(Storage.ensureDirectoryExists("/.crosscub/models"));
+  fixture({{200, "unknown body", "", "", true, 0}});
+  {
+    unsigned callbacks = 0;
+    HttpDownloader::DownloadOptions options;
+    options.maxBytes = 1000000;
+    assert(HttpDownloader::downloadToFile(
+               "https://example.org/unknown", partPath, [&](size_t, size_t) { ++callbacks; }, nullptr, "", "",
+               options) == HttpDownloader::OK);
+    assert(callbacks == 0);
+    fixture({{200, std::string(200000, 'x'), "", "", true, 0}});
+    options.reportUnknownLength = true;
+    size_t last = 0;
+    assert(HttpDownloader::downloadToFile(
+               "https://example.org/unknown", partPath,
+               [&](size_t n, size_t total) {
+                 assert(total == 0 && n >= last);
+                 last = n;
+                 ++callbacks;
+               },
+               nullptr, "", "", options) == HttpDownloader::OK);
+    assert(last == 200000 && callbacks > 1 && callbacks <= 5);
+  }
+  // Real expected model bytes, actual SHA implementation and local files, not a synthetic digest.
+  for (int64_t length : {-2, 0})
+    for (auto body : {model.substr(0, model.size() - 1), model + "x", std::string(model.size(), 'x')}) {
+      reset();
+      put(finalPath, "recoverable-corrupt-file");
+      fixture({{200, std::move(body), "", "", true, length}});
+      ink::WhistleModelDownload d;
+      run(d, true);
+      assert(std::string(d.state()) == "error");
+      assert(read(disk(finalPath)) == "recoverable-corrupt-file");
+      assert(!Storage.exists(partPath));
+    }
   for (int fault = 0; fault < 8; fault++) {
     reset();
     put(finalPath, "previous-bytes");
