@@ -32,12 +32,13 @@ class WifiConnection {
     std::lock_guard<std::mutex> lock(mutex_);
     return id && pending_ == id;
   }
-  void complete(uint32_t id, bool connected) {
+  void complete(uint32_t id, bool transferredWifi, bool connected) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!id || pending_ != id) return;
     pending_ = 0;
-    owned_ = owned_ || connected;
-    state_ = connected ? "connected" : "error";
+    // A successful selector hands off its radio even if the link has already dropped.
+    owned_ = owned_ || transferredWifi;
+    state_ = transferredWifi && connected ? "connected" : "error";
   }
   void cancel() {
     std::lock_guard<std::mutex> lock(mutex_);

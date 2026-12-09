@@ -56,6 +56,25 @@ int main(){
     for(int i=0;i<4;++i)a.loop();assert(!a.child);
     a.onExit();assert(!wifiUp&&disconnects==1);
   }
+  // A successful selector transfers its radio even if the link drops before the real parent callback.
+  {
+    wifiUp = false;
+    int before = disconnects;
+    App a(gfx, input, "/apps/generic", "Generic Lua app");
+    a.onEnter();
+    Runner::live->lua("assert(smudge.wifi_connect())");
+    a.loop();
+    assert(a.child);
+    auto callback = std::move(a.resultCallback);
+    wifiUp = true;  // Native selector succeeds and leaves its radio enabled for the parent.
+    a.child.reset();
+    wifiUp = false;  // AP/IP disappears before ActivityManager delivers the successful result.
+    callback({false});
+    Runner::live->lua("local s,b=smudge.wifi_poll();assert(s=='error' and not b)");
+    a.onExit();
+    assert(disconnects == before + 1 && "successful selector must retain radio cleanup after link loss");
+    std::cout << "PASS successful selector/link-loss production callback retains exit cleanup\n";
+  }
   // Borrowed connection: no modal and no radio teardown.
   {
     wifiUp=true;int before=disconnects;App a(gfx,input,"/apps/other","Other Lua");a.onEnter();

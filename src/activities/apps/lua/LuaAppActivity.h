@@ -265,10 +265,12 @@ class LuaAppActivityAdapter : public Activity {
               return owner && owner->wanted(id);
             };
             auto selector = makeUniqueNoThrow<WifiSelectionActivity>(renderer, mappedInput, true, false, wanted);
-            if (!selector) connection->complete(id, false);
-            else startActivityForResult(std::move(selector), [weak, id](const ActivityResult& result) {
-              if (auto owner = weak.lock()) owner->complete(id, !result.isCancelled && HalLuaHttp::wifiConnected());
-            });
+            if (!selector)
+              connection->complete(id, false, false);
+            else
+              startActivityForResult(std::move(selector), [weak, id](const ActivityResult& result) {
+                if (auto owner = weak.lock()) owner->complete(id, !result.isCancelled, HalLuaHttp::wifiConnected());
+              });
             return;
           }
         }
