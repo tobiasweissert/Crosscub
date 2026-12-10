@@ -93,7 +93,10 @@ int main(int argc, char** argv) {
   {
     ink::WhistleModelDownload d;
     fixture({});
+    taskSleeps = 0;
     run(d, true);
+    std::cout << "Cached verification task sleeps=" << taskSleeps << "\n";
+    assert(taskSleeps > 1 && taskSleeps < 100 && "verification must yield by time, not once per 4 KiB");
     assert(std::string(d.state()) == "ready");
     assert(requests.empty());
   }
@@ -154,7 +157,97 @@ int main(int argc, char** argv) {
                nullptr, "", "", options) == HttpDownloader::OK);
     assert(last == 200000 && callbacks > 1 && callbacks <= 5);
   }
+  // A 206 must identify exactly the requested suffix before any bytes are appended.
+  for (const std::string range : {"", "bytes 2-5/6", "bytes 3-6/6", "bytes 3-4/6", "bytes 3-5/*",
+                                  "bytes -3-5/6", "bytes 18446744073709551616-5/6", "bytes 3-5/6junk"}) {
+    reset();
+    put(partPath, "abc");
+    fixture({{206, "def", "", "", true, -2, range}});
+    HttpDownloader::DownloadOptions options(true, true);
+    options.maxBytes = 6;
+    assert(HttpDownloader::downloadToFile("https://example.org/model", partPath, nullptr, nullptr, "", "", options) ==
+           HttpDownloader::HTTP_ERROR);
+    assert(requests.size() == 1 && requests[0].read == 0);
+    assert(read(disk(partPath)) == "abc");
+  }
+  reset();
+  put(partPath, "abc");
+  fixture({{206, "def", "", "", true, -2, "bytes 3-5/6"}});
+  {
+    HttpDownloader::DownloadOptions options(true, true);
+    options.maxBytes = 6;
+    assert(HttpDownloader::downloadToFile("https://example.org/model", partPath, nullptr, nullptr, "", "", options) ==
+           HttpDownloader::OK);
+    assert(requests[0].headers.at("Range") == "bytes=3-");
+    assert(read(disk(partPath)) == "abcdef");
+  }
+  for (const auto& body : {std::string("de"), std::string("defg")}) {
+    reset();
+    put(partPath, "abc");
+    fixture({{206, body, "", "", true, 0, "bytes 3-5/6"}});
+    HttpDownloader::DownloadOptions options(true, true);
+    assert(HttpDownloader::downloadToFile("https://example.org/model", partPath, nullptr, nullptr, "", "", options) ==
+           HttpDownloader::HTTP_ERROR);
+  }
+  reset();
+  const size_t prefix = 4 * 1024 * 1024;
+  fixture({{200, model.substr(0, prefix), "", "", false, static_cast<int64_t>(model.size()), "", true}});
+  {
+    ink::WhistleModelDownload d;
+    run(d, true);
+    assert(std::string(d.state()) == "error");
+    assert(read(disk(partPath)) == model.substr(0, prefix) && "network failure must retain downloaded bytes");
+  }
+  {
+    ink::WhistleModelDownload d;
+    fixture({});
+    run(d, false);
+    assert(read(disk(partPath)).size() == prefix && "cold-start model check must not discard retry progress");
+  }
+  capacity = model.size() - prefix;  // Only the missing suffix needs new SD space.
+  fixture({{302, "", "https://release-assets.githubusercontent.com/fixture", "", true},
+           {206, model.substr(prefix), "", "", true, -2,
+            "bytes " + std::to_string(prefix) + "-" + std::to_string(model.size() - 1) + "/" + std::to_string(model.size())}});
+  {
+    ink::WhistleModelDownload d;
+    run(d, true);
+    assert(std::string(d.state()) == "ready" && read(disk(finalPath)) == model);
+    for (const auto& r : requests) assert(r.headers.at("Range") == "bytes=" + std::to_string(prefix) + "-");
+    assert(requests.back().read == model.size() - prefix && d.downloaded() == model.size());
+    std::cout << "Idle-timeout retry transferred suffix=" << requests.back().read << " of " << model.size() << " bytes\n";
+  }
+  // A server ignoring Range must restart safely, not append a second model.
+  reset();
+  put(partPath, model.substr(0, prefix));
+  fixture({{200, model, "", "", true}, {200, model, "", "", true}});
+  {
+    ink::WhistleModelDownload d;
+    run(d, true);
+    assert(std::string(d.state()) == "ready" && read(disk(finalPath)) == model);
+    assert(requests.size() == 2 && requests[0].read == 0 && !requests[1].headers.count("Range"));
+  }
+  // A plausible range never substitutes for the pinned whole-model digest.
+  reset();
+  put(finalPath, "preserve me");
+  put(partPath, std::string(prefix, 'x'));
+  fixture({{206, model.substr(prefix), "", "", true, 0,
+            "bytes " + std::to_string(prefix) + "-" + std::to_string(model.size() - 1) + "/" + std::to_string(model.size())}});
+  {
+    ink::WhistleModelDownload d;
+    run(d, true);
+    assert(std::string(d.state()) == "error" && read(disk(finalPath)) == "preserve me");
+    assert(!Storage.exists(partPath));
+  }
   // Real expected model bytes, actual SHA implementation and local files, not a synthetic digest.
+  for (const auto& staged : {model, model + "x", std::string(model.size(), 'x')}) {
+    reset();
+    put(partPath, staged);
+    fixture(staged == model ? std::vector<Response>{} : std::vector<Response>{{200, model, "", "", true}});
+    ink::WhistleModelDownload d;
+    run(d, true);
+    assert(std::string(d.state()) == "ready" && read(disk(finalPath)) == model);
+    assert(staged != model || requests.empty());
+  }
   for (int64_t length : {-2, 0})
     for (auto body : {model.substr(0, model.size() - 1), model + "x", std::string(model.size(), 'x')}) {
       reset();

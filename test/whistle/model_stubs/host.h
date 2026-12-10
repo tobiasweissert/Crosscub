@@ -61,8 +61,9 @@ class HalFile {
   HalFile() = default;
   HalFile(HalFile&&) = default;
   HalFile& operator=(HalFile&&) = default;
-  explicit HalFile(const char* p, bool write = false) : path(disk(p)) {
-    if (mounted) f.open(path, std::ios::binary | (write ? std::ios::out | std::ios::trunc : std::ios::in));
+  explicit HalFile(const char* p, bool write = false, bool append = false) : path(disk(p)) {
+    if (mounted) f.open(path, std::ios::binary | (append ? std::ios::out | std::ios::app :
+                                               write ? std::ios::out | std::ios::trunc : std::ios::in));
   }
   explicit operator bool() const { return f.is_open() && mounted; }
   size_t size() { return fileSize(); }
@@ -109,7 +110,7 @@ inline struct StorageFake {
     out = HalFile(p, true);
     return bool(out);
   }
-  HalFile open(const char* p, int = 0) { return HalFile(p); }
+  HalFile open(const char* p, int flags = 0) { return HalFile(p, flags & O_WRONLY, flags & O_APPEND); }
   bool ensureDirectoryExists(const char* p) {
     if (!mounted || readonly) return false;
     std::filesystem::create_directories(disk(p));
@@ -127,7 +128,9 @@ inline void (*queued)(void*) = nullptr;
 inline void* queuedArg = nullptr;
 inline bool taskFail = false;
 inline void vTaskDelete(void*) {}
+inline unsigned taskSleeps = 0;
 inline void vTaskDelay(unsigned n) {
+  if (n) ++taskSleeps;
   clockMs += n;
   if (queued) {
     auto f = queued;
@@ -166,6 +169,8 @@ struct Response {
   std::string body = "body", location, auth;
   bool complete = true;
   int64_t reportedLength = -2;  // -2 reports body size; 0 is chunked/absent length, -1 is SDK header error.
+  std::string contentRange;
+  bool stallAtEnd = false;
 };
 inline std::vector<Response> responses;
 inline size_t nextResponse = 0;
@@ -211,11 +216,16 @@ inline int64_t esp_http_client_fetch_headers(Client* c) {
   };
   send("Location", c->response.location);
   send("WWW-Authenticate", c->response.auth);
+  send("Content-Range", c->response.contentRange);
   return c->response.reportedLength == -2 ? static_cast<int64_t>(c->response.body.size()) : c->response.reportedLength;
 }
 inline int esp_http_client_get_status_code(Client* c) { return c->response.status; }
 inline int esp_http_client_read(Client* c, char* p, size_t n) {
   if (onRead) onRead();
+  if (c->response.stallAtEnd && c->read == c->response.body.size()) {
+    clockMs += 5000;
+    return -ESP_ERR_HTTP_EAGAIN;
+  }
   n = std::min(n, c->response.body.size() - c->read);
   memcpy(p, c->response.body.data() + c->read, n);
   c->read += n;
