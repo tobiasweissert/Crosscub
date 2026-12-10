@@ -15,6 +15,8 @@ from compare_battleship import compare,read_png
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 REGISTRY = {
+    'other_button_labels.lua': 'cp-seasalt',
+    'yahtzee_button_labels.lua': 'cp-yahtzee',
     'battleship.lua': 'cp-battleship',
     'battleship_report.lua': 'cp-battleship',
     'battleship_footer.lua': 'cp-battleship',
@@ -38,6 +40,7 @@ REGISTRY = {
     'solitaire_selection.lua': 'solitaire',
     'solitaire_fans.lua': 'solitaire',
     'solitaire_menu.lua': 'solitaire',
+    'solitaire_button_labels.lua': 'solitaire',
     'solitaire_records.lua': 'solitaire',
     'solitaire_mapped.lua': 'solitaire',
     'sudoku.lua': 'sudoku',

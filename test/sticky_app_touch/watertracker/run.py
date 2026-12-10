@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Standalone per-app check. Uses only this directory and the bundled Lua sources."""
-import argparse, os, pathlib, subprocess, tempfile, hashlib
+import argparse, os, pathlib, subprocess, tempfile, hashlib, sys
+# The old coordinate-only suite below remains available for historical baselines.
+# The normal preservation entrypoint now exercises the redesigned runtime contract.
+if len(sys.argv)==1:
+    target=pathlib.Path(__file__).resolve().parents[2]/'watertracker_redesign'/'run.py'
+    raise SystemExit(subprocess.call([sys.executable,str(target),'--skip-native','--output',str(pathlib.Path(os.environ.get('TMPDIR','/root/.hermes-radxa-bot/cache/scratch'))/'watertracker-routine-regression')]))
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 APP = HERE.name

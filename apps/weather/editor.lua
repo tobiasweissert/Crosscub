@@ -1,6 +1,18 @@
 -- Loaded only while entering text; released on Done/Cancel.
 return function(U)
- local e=U.editor;U.begin(e.title,'Back cancels')
+ local e=U.editor
+ if e.nativeId then
+  local state,value=smudge.text_entry_poll(e.nativeId)
+  if state~='pending' then
+   -- Clear before invoking done: Flashcards can immediately request its back.
+   e.nativeId=nil;U.closeEditor()
+   if state=='done' then e.done(value) end
+   U.redraw();return
+  end
+  U.begin(e.title,'Opening native keyboard…');return
+ end
+ -- Compatibility only: firmware without the native API uses the old editor.
+ U.begin(e.title,'Back cancels')
  local kw=(U.w-16)//10;local kh=math.min(60,(U.bottom-U.top-90)//5)
  local y=U.bottom-5*(kh+4)
  U.wrap(e.value..'|',U.pad,U.top,U.w-2*U.pad,math.max(1,(y-U.top-8)//smudge.line_height('ui12')))

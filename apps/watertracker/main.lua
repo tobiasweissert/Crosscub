@@ -1,6 +1,10 @@
 local U = dofile('unified_ui.lua')
-local P = dofile('primary_numerals.lua')
+local P -- Legacy presentation is loaded only on non-Sticky devices.
 local footer, cup_rect = {}, nil
+local N -- Load large font metrics only after app initialization.
+local quick_actions = {}
+local additions = {}
+local function clear_undo() additions = {} end
 local w, h = 480, 800
 if smudge.get_bounds then
     w, h = smudge.get_bounds()
@@ -97,6 +101,7 @@ local function check_rollover()
         end
         streak = met and today - previous == 1 and (streak + 1) or 0
         today_drank, last_date, last_date_short = 0, iso, short
+        clear_undo()
         show_banner("New Day! Water Reset.", 2500)
         save_data()
         if smudge.request_update then smudge.request_update() end
@@ -111,6 +116,9 @@ function save_data()
         table.insert(hp, string.format("%s,%d,%d,%d", r.date, r.drank, r.goal, r.met and 1 or 0))
     end
     smudge.write_file("water_history_v1.dat", table.concat(hp, "|"))
+    local undo = {}
+    for _, amount in ipairs(additions) do undo[#undo+1] = tostring(amount) end
+    smudge.write_file('water_undo_v1.dat',last_date..';'..today_drank..';'..table.concat(undo,','))
 end
 
 local function load_data()
@@ -144,6 +152,17 @@ local function load_data()
             end
         end
     end
+    clear_undo()
+    local raw = smudge.read_file('water_undo_v1.dat') or ''
+    local date, total, stack = raw:match('^([^;]+);(%d+);(.*)$')
+    if date == last_date and tonumber(total) == today_drank then
+        local sum = 0
+        for value in stack:gmatch('%d+') do
+            local amount = tonumber(value)
+            if amount > 0 then additions[#additions+1] = amount; sum = sum + amount end
+        end
+        if sum > today_drank then clear_undo() end
+    end
     check_rollover()
 end
 
@@ -151,6 +170,8 @@ local function add_water(delta)
     check_rollover()
     local old = today_drank
     today_drank = math.max(0, today_drank + delta)
+    if delta > 0 then additions[#additions+1] = today_drank-old
+    else clear_undo() end
     splash_anim = 8
     if delta > 0 then
         if old < daily_goal and today_drank >= daily_goal then
@@ -161,6 +182,14 @@ local function add_water(delta)
     else
         show_banner("-" .. fmt(math.abs(delta), true) .. " removed", 2000)
     end
+    save_data()
+end
+
+local function undo_last()
+    check_rollover()
+    local amount = table.remove(additions)
+    if not amount then return end
+    today_drank = math.max(0,today_drank-amount)
     save_data()
 end
 
@@ -206,7 +235,70 @@ local function draw_footer()
         or {'Exit','Settings','-'..fmt(step_amount,false),'+'..fmt(step_amount,false)})
     footer=U.footer(labels,not in_settings and not show_history and 4 or nil)
 end
+local function draw_today_reference()
+    N = N or dofile('numeric_sans.lua')
+    local land=w>h
+    local x=214
+    local right=land and 430 or w-24
+    local cw=right-x
+    U.text(24,14,'Water','ui12',true)
+    U.text(w-20,18,'Goal '..string.format('%.1f',daily_goal/1000)..' L','ui10',false,'right')
+    smudge.line(0,66,w-1,66,true)
+    local gx,gy,gw,gh=74,90,114,h-108
+    smudge.rounded_rect(gx,gy,gw,gh,15,false,4,true)
+    local gap=8
+    local block=(gh-20-7*gap)//8
+    local pct=math.max(0,math.min(1,today_drank/math.max(1,daily_goal)))
+    for i=1,8 do
+        local by=gy+10+(8-i)*(block+gap)
+        smudge.rounded_rect(gx+10,by,gw-20,block,8,false,1,true)
+        local amount=math.max(0,math.min(1,pct*8-(i-1)))
+        if amount>=1 then smudge.rounded_rect(gx+10,by,gw-20,block,8,true,true)
+        elseif amount>0 then
+            local fh=math.floor((block-4)*amount)
+            smudge.rect(gx+12,by+block-2-fh,gw-24,fh,true,true)
+        end
+    end
+    for i=0,4 do
+        local value=daily_goal/1000*(4-i)/4
+        local label=i==0 and string.format('%.1f L',value) or i==4 and '0' or string.format('%.1f',value)
+        U.text(60,gy-14+(gh*i)//4,label,'ui10',false,'right')
+    end
+    local value=(units=='ml' or units=='L') and string.format('%.2f',today_drank/1000) or fmt(today_drank,false)
+    local unit=(units=='ml' or units=='L') and 'L' or units=='gallons' and 'gal' or units
+    local unitw=smudge.text_width(unit,'ui12',true)
+    local nw=N.measure(value,cw-unitw-6,64)
+    N.draw(value,x,100,nw,64)
+    U.text(x+nw+4,126,unit,'ui12',true)
+    U.text(x,174,tostring(math.floor(today_drank/math.max(1,daily_goal)*100+0.5))..'% of goal','ui12',true)
+    U.text(x,206,today_drank>=daily_goal and 'Goal reached!' or fmt(daily_goal-today_drank,true)..' to go','ui10')
+    local perblock=fmt(daily_goal%8==0 and daily_goal//8 or daily_goal/8,true)
+    U.text(x,246,land and 'Each block is one' or 'Each block is one '..perblock,'ui10')
+    U.text(x,274,land and perblock..' glass' or 'glass','ui10')
+    local ax=land and 450 or x
+    local aw=w-24-ax
+    quick_actions={
+        {x=ax,y=h-284,w=aw,h=104,amount=250,label='+ Glass'},
+        {x=ax,y=h-168,w=(aw-12)//2,h=84,amount=150,label='Cup'},
+        {x=ax+(aw+12)//2,y=h-168,w=(aw-12)//2,h=84,amount=500,label='Bottle'},
+        {x=ax,y=h-66,w=aw,h=46,label='Undo last'}}
+    for i,r in ipairs(quick_actions)do
+        if i<4 then
+            smudge.rounded_rect(r.x,r.y,r.w,r.h,i==1 and 20 or 16,i==1,2,true)
+            U.text(r.x+r.w//2,r.y+(i==1 and 18 or 12),r.label,i==1 and 'ui12' or 'ui10',true,'center',i~=1)
+            U.text(r.x+r.w//2,r.y+(i==1 and 56 or 44),fmt(r.amount,true),'ui10',false,'center',i~=1)
+        else
+            U.text(r.x+r.w//2,r.y+8,r.label,'ui10',false,'center')
+            local tw=smudge.text_width(r.label,'ui10',false)
+            smudge.line(r.x+(r.w-tw)//2,r.y+34,r.x+(r.w+tw)//2,r.y+34,true)
+        end
+    end
+    -- Header remains a settings target; hardware Confirm keeps its existing role.
+    footer={}
+end
 local function draw_today()
+    if smudge.get_device and smudge.get_device()=='sticky' then draw_today_reference();return end
+    P = P or dofile('primary_numerals.lua')
     local _,short=get_date();U.header('Water Tracker',short:upper())
     local pct=daily_goal>0 and today_drank/daily_goal or 0
     local summary=string.format('HYDRATION GOAL: %d%% (%s / %s)',math.floor(pct*100),fmt(today_drank,false),fmt(daily_goal,true))
@@ -269,7 +361,7 @@ function on_draw()
     else
         draw_today()
     end
-    draw_footer()
+    if in_settings or show_history or not (smudge.get_device and smudge.get_device()=='sticky') then draw_footer() end
 end
 
 local function cycle_u(dir)
@@ -350,6 +442,7 @@ function on_button(btn, pressed)
             elseif settings_sel == 3 then cycle_s(1)
             elseif settings_sel == 4 then
                 today_drank = 0
+                clear_undo()
                 show_banner("Today Water Reset", 2200)
                 save_data()
                 in_settings = false
@@ -389,6 +482,16 @@ function on_touch(action, tx, ty)
             return
         end
     end
+    if not in_settings and not show_history and smudge.get_device and smudge.get_device()=='sticky' then
+        if ty<66 then in_settings=true;return end
+        for _,r in ipairs(quick_actions)do
+            if U.hit(r,tx,ty) then
+                if r.amount then add_water(r.amount) else undo_last() end
+                return
+            end
+        end
+        return
+    end
     if ty>=h-60 then return end
     if show_history then
         if ty < ((smudge.get_device and smudge.get_device()=='sticky') and 64 or 80) then
@@ -414,6 +517,7 @@ function on_touch(action, tx, ty)
                 elseif i == 3 then cycle_s(1)
                 elseif i == 4 then
                     today_drank = 0
+                    clear_undo()
                     show_banner("Today Water Reset", 2200)
                     save_data()
                     in_settings = false
@@ -463,7 +567,7 @@ local function sticky_input_ready()
         or painted_view == input_view()
 end
 local function retire_changed_view()
-    if not sticky_input_ready() then footer = {}; cup_rect = nil end
+    if not sticky_input_ready() then footer = {}; cup_rect = nil; quick_actions={} end
 end
 local draw_view, button_view, touch_view = on_draw, on_button, on_touch
 function on_draw()

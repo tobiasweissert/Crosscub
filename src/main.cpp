@@ -1739,7 +1739,14 @@ void setup() {
   allowSleepAt = millis() + 2000;
 }
 
+#ifdef SIMULATOR
+#include "../test/unified_keyboard/SimulatorLaunch.h"
+#endif
+
 void loop() {
+#ifdef SIMULATOR
+  crosscubKeyboardQaLaunch(renderer, mappedInputManager, activityManager);
+#endif
   static unsigned long maxLoopDuration = 0;
   const unsigned long loopStartTime = millis();
   static unsigned long lastMemPrint = 0;

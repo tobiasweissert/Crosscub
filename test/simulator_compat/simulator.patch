@@ -1,0 +1,94 @@
+diff --git a/src/HalDisplay.cpp b/src/HalDisplay.cpp
+index 9458e09..8ff305e 100644
+--- a/src/HalDisplay.cpp
++++ b/src/HalDisplay.cpp
+@@ -347,6 +347,14 @@ void HalDisplay::begin() {
+                             SDL_WINDOWPOS_UNDEFINED, winW, winH,
+                             SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI);
+   sdl_renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
++  // SDL's dummy video driver has no accelerated backend. Keep the identical
++  // texture/compositor/readback path with SDL's software renderer for headless QA.
++  if (!sdl_renderer)
++    sdl_renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
++  if (!sdl_renderer) {
++    std::cerr << "SDL renderer creation failed: " << SDL_GetError() << std::endl;
++    std::abort();
++  }
+ 
+   // Keep all rendering logic in logical (winW×winH) coordinates; SDL maps to
+   // drawable pixels.
+diff --git a/src/HalDisplay.h b/src/HalDisplay.h
+index c4c6552..d4eb98d 100644
+--- a/src/HalDisplay.h
++++ b/src/HalDisplay.h
+@@ -1,9 +1,18 @@
+ #pragma once
+ #include <Arduino.h>
+ #include <EInkDisplay.h>
++#include <GrayscaleCapabilities.h>
+ 
+ class HalDisplay {
+ public:
++  using GrayscaleMode = freeink::GrayscaleMode;
++  using GrayscaleCapabilities = freeink::GrayscaleCapabilities;
++  // The SDL compositor implements overlay masks only, not absolute/direct planes.
++  GrayscaleCapabilities grayscaleCapabilities(GrayscaleMode mode = GrayscaleMode::Overlay) const {
++    if (mode != GrayscaleMode::Overlay) return {};
++    return {freeink::GrayscaleEncoding::OverlayMasks, freeink::GrayscaleBase::Separate,
++            true, false, false};
++  }
+   // Constructor with pin configuration
+   HalDisplay();
+ 
+@@ -70,6 +79,11 @@ public:
+   uint16_t getDisplayWidthBytes() const;
+   uint32_t getBufferSize() const;
+ 
++  bool displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, bool turnOffScreen = false) {
++    if (!grayscaleCapabilities(mode).supported()) return false;
++    displayGrayscaleBase(fallback, turnOffScreen);
++    return true;
++  }
+   void displayGrayscaleBase(RefreshMode fallback = HALF_REFRESH,
+                             bool turnOffScreen = false);
+   void preconditionGrayscale();
+@@ -92,6 +106,13 @@ public:
+   void writeGrayscalePlaneStrip(bool lsbPlane, const uint8_t *rows,
+                                 uint16_t yStart, uint16_t numRows);
+   bool supportsStripGrayscale() const;
++  // No physical controller or retained differential-gray transaction is modeled.
++  const char *controllerName() const { return "SDL overlay compositor"; }
++  void controllerIdle() {}
++  bool shouldSkipImageBlanking() const { return false; }
++  bool displayRetainedGrayscaleOverlay(uint16_t, uint16_t, uint16_t, uint16_t, bool = false) {
++    return false;
++  }
+ 
+   // Simulator only: call from main thread to push rendered pixels to SDL.
+   void presentIfNeeded();
+diff --git a/src/HalGPIO.cpp b/src/HalGPIO.cpp
+index 30a602d..35bb036 100644
+--- a/src/HalGPIO.cpp
++++ b/src/HalGPIO.cpp
+@@ -694,6 +694,9 @@ void HalGPIO::suppressTouchContact() {
+     touchState.contactSuppressed = true;
+ }
+ 
++// Raw contact remains down even if its gesture has been suppressed.
++bool HalGPIO::isTouchPressed() const { return touchState.down; }
++
+ bool HalGPIO::isTouchHeldAt(float &nx, float &ny) const {
+   if (!touchState.down || touchState.contactSuppressed)
+     return false;
+diff --git a/src/HalGPIO.h b/src/HalGPIO.h
+index edb247a..7d8f5a4 100644
+--- a/src/HalGPIO.h
++++ b/src/HalGPIO.h
+@@ -112,6 +112,7 @@ public:
+   bool isTouchTapCandidate(float &nx, float &ny, unsigned long &heldMs) const;
+   bool wasTouchLongPress(float &nx, float &ny) const;
+   void suppressTouchContact();
++  bool isTouchPressed() const;
+   bool isTouchHeldAt(float &nx, float &ny) const;
+   unsigned long lastTouchHeldMs() const;
+   bool wasSwipe(float &nxStart, float &nyStart, float &nxEnd,
