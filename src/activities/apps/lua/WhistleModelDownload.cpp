@@ -79,6 +79,7 @@ bool WhistleModelDownload::verify(const char* path) {
   mbedtls_sha256_init(&sha);
   int status = mbedtls_sha256_starts(&sha, 0);
   uint8_t block[4096], digest[32] = {};
+  uint32_t lastYieldMs = millis();
   for (size_t off = 0; !status && off < bytes;) {
     const size_t n = bytes - off < sizeof(block) ? bytes - off : sizeof(block);
     if (interrupted() || file.read(block, n) != static_cast<int>(n)) {
@@ -87,7 +88,11 @@ bool WhistleModelDownload::verify(const char* path) {
     }
     status = mbedtls_sha256_update(&sha, block, n);
     off += n;
-    vTaskDelay(1);
+    // Match SDK bulk reads: let idle/UI tasks run without sleeping for every SD block.
+    if (millis() - lastYieldMs >= 100) {
+      vTaskDelay(1);
+      lastYieldMs = millis();
+    }
   }
   if (!status) status = mbedtls_sha256_finish(&sha, digest);
   mbedtls_sha256_free(&sha);
@@ -110,7 +115,7 @@ void WhistleModelDownload::worker(void* ptr) {
 }
 void WhistleModelDownload::run() {
   const char* failure = nullptr;
-  bool ready = false, publicationStarted = false;
+  bool ready = false, publicationStarted = false, discardPartial = false;
   do {
     if (!Storage.ready()) {
       failure = "Insert a writable SD card and retry.";
@@ -150,33 +155,58 @@ void WhistleModelDownload::run() {
       failure = "SD is read-only or unavailable. Reinsert and retry.";
       break;
     }
-    if (Storage.exists(partPath) && !Storage.remove(partPath)) {
-      failure = "Cannot clear partial SD download. Check card and retry.";
-      break;
+
+    HalFile partial;
+    size_t offset = 0;
+    if (Storage.exists(partPath)) {
+      if (!Storage.openFileForRead("MODEL", partPath, partial)) {
+        failure = "Cannot read partial SD download. Check card and retry.";
+        break;
+      }
+      offset = partial.size();
+      if (!partial.close()) break;
     }
-    const uint64_t total = Storage.totalBytes(), used = Storage.usedBytes();
-    if (total && (used > total || total - used < bytes)) {
-      failure = "SD full. Free at least 15 MB, then retry.";
-      break;
-    }
-    phase_.store(2, std::memory_order_release);
-    HttpDownloader::DownloadOptions options;
-    options.bufferSize = 4096;
-    options.maxBytes = bytes;
-    options.reportUnknownLength = true;
-    options.shouldCancel = [this] { return interrupted(); };
-    const auto result = HttpDownloader::downloadToFile(
-        url, partPath, [this](size_t n, size_t) { downloaded_.store(n); }, nullptr, "", "", options);
+    const bool staged = offset == bytes && verify(partPath);
     if (interrupted()) break;
-    if (result != HttpDownloader::OK) {
-      failure = result == HttpDownloader::FILE_ERROR ? "SD write failed. Check free space/card and retry."
-                                                     : "Download failed (Wi-Fi / HTTPS). Check connection and retry.";
-      break;
+    if (offset >= bytes && !staged) {
+      if (!Storage.remove(partPath)) {
+        failure = "Cannot clear corrupt SD download. Check card and retry.";
+        break;
+      }
+      offset = 0;
     }
-    phase_.store(3, std::memory_order_release);
-    if (!verify(partPath)) {
-      failure = "Model verification failed. Check SD / connection and retry.";
-      break;
+    if (!staged) {
+      const uint64_t total = Storage.totalBytes(), used = Storage.usedBytes();
+      if (total && (used > total || total - used < bytes - offset)) {
+        failure = "SD full. Free at least 15 MB, then retry.";
+        break;
+      }
+      phase_.store(2, std::memory_order_release);
+      HttpDownloader::DownloadOptions options;
+      options.preservePartial = true;
+      options.resumePartial = true;
+      options.bufferSize = 4096;
+      options.maxBytes = bytes;
+      options.reportUnknownLength = true;
+      options.shouldCancel = [this] { return interrupted(); };
+      const auto result = HttpDownloader::downloadToFile(
+          url, partPath, [this](size_t n, size_t) { downloaded_.store(n); }, nullptr, "", "", options);
+      if (interrupted()) break;
+      if (result != HttpDownloader::OK) {
+        discardPartial = result != HttpDownloader::HTTP_ERROR;
+        failure = result == HttpDownloader::FILE_ERROR ? "SD write failed. Check free space/card and retry."
+                                                       : "Download failed (Wi-Fi / HTTPS). Check connection and retry.";
+        break;
+      }
+      phase_.store(3, std::memory_order_release);
+      if (!verify(partPath)) {
+        discardPartial = true;
+        failure = "Model verification failed. Check SD / connection and retry.";
+        break;
+      }
+    } else {
+      downloaded_.store(bytes);
+      phase_.store(3, std::memory_order_release);
     }
     if (interrupted()) break;
     const bool replacing = Storage.exists(finalPath);
@@ -198,7 +228,8 @@ void WhistleModelDownload::run() {
     }
     if (replacing) Storage.remove(backupPath);
   } while (false);
-  if (!publicationStarted && Storage.ready() && Storage.exists(partPath)) Storage.remove(partPath);
+  if (!publicationStarted && (discardPartial || ready || cancelled_.load()) && Storage.ready() && Storage.exists(partPath))
+    Storage.remove(partPath);
   if (cancelled_.load())
     phase_.store(6, std::memory_order_release);
   else if (ready)

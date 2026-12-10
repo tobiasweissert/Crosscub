@@ -13,6 +13,7 @@
 #include <strings.h>
 
 #include <cstdio>
+#include <charconv>
 #include <functional>
 #include <string>
 #include <utility>
@@ -50,13 +51,17 @@ bool isRedirect(const int status) {
 }
 
 struct ResponseHeaders {
-  std::string location, authenticate;
+  std::string location, authenticate, contentRange;
 };
 
 esp_err_t captureLocationHeader(esp_http_client_event_t* evt) {
   auto* headers = static_cast<ResponseHeaders*>(evt->user_data);
   if (evt->event_id == HTTP_EVENT_ON_HEADER && headers && evt->header_key && evt->header_value) {
     if (strcasecmp(evt->header_key, "Location") == 0) headers->location.assign(evt->header_value);
+    if (strcasecmp(evt->header_key, "Content-Range") == 0) {
+      if (!headers->contentRange.empty()) headers->contentRange += ",";
+      headers->contentRange += evt->header_value;
+    }
     if (strcasecmp(evt->header_key, "WWW-Authenticate") == 0) {
       if (!headers->authenticate.empty()) headers->authenticate += ", ";
       headers->authenticate += evt->header_value;
@@ -277,6 +282,32 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
       sink.resumeOffset = 0;
       esp_http_client_cleanup(client);
       return HttpDownloader::HTTP_ERROR;
+    }
+
+    if (isResumeResponse) {
+      // Never append a 206 at an unverified offset, including after a CDN redirect.
+      std::string_view range(responseHeaders.contentRange);
+      size_t start = 0, end = 0, total = 0;
+      auto number = [&](size_t& value, char separator) {
+        const auto parsed = std::from_chars(range.data(), range.data() + range.size(), value);
+        if (parsed.ec != std::errc{}) return false;
+        range.remove_prefix(parsed.ptr - range.data());
+        if (!separator) return range.empty();
+        if (range.empty() || range.front() != separator) return false;
+        range.remove_prefix(1);
+        return true;
+      };
+      bool valid = range.substr(0, 6) == "bytes ";
+      if (valid) range.remove_prefix(6);
+      valid = valid && number(start, '-') && number(end, '/') && number(total, 0) &&
+              start == sink.resumeOffset && start <= end && end < total && end == total - 1 &&
+              (responseLength == 0 || static_cast<uint64_t>(responseLength) == total - start) &&
+              (!options || !options->maxBytes || total <= options->maxBytes);
+      if (!valid) {
+        esp_http_client_cleanup(client);
+        return HttpDownloader::HTTP_ERROR;
+      }
+      responseLength = total - start;
     }
 
     const size_t bodyLength = responseLength > 0 ? static_cast<size_t>(responseLength) : 0;
