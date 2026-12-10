@@ -1,5 +1,18 @@
 # Approved app reconciliation candidate
 
+## Authorized 2.0.10 release preparation
+
+The owner authorized end-to-end release of the inspected combined candidate
+`2678de8f90da5cc80cb2eb929116d6fd08944ff9`. Fresh admission confirmed owner main
+and latest stable still at `93569aa1` / 2.0.9, and Store still at `3212c6c8`.
+Only the two production INI version fields advance to 2.0.10; no pipeline changes.
+Local release gates passed: 27 OTA tooling tests with pinned Core 6.1.19,
+two existing artifact/release tests, nine docs policy tests, focused Store Wi-Fi,
+release shell syntax and actionlint 1.7.7. Hosted standard Sticky compilation,
+publication and anonymous public image/manifest verification are required before
+calling this release published. Final receipts are retained in the task evidence
+root, separately from this pre-publication source commit.
+
 ## Composition and delivery
 
 Base: owner `main` / stable `crosscub-v2.0.9`,
