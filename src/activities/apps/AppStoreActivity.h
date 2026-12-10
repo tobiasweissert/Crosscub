@@ -44,6 +44,7 @@ class AppStoreActivity : public Activity {
       state_ = State::FETCHING_CATALOG;
     } else {
       state_ = State::CHECK_WIFI;
+      beginWifiSelection();
     }
     requestUpdate();
   }

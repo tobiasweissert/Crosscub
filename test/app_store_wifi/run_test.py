@@ -69,7 +69,7 @@ header += '\nnamespace TouchHeaderBackButton {\n'
 header += '\n'.join(re.findall(r'^constexpr int (?:actionSize|touchSize|titleGap) = .*;', header_source, re.M))
 for signature in ['Layout layout(', 'int height(', 'bool wasTapped(const MappedInputManager& input, const Rect& header)']:
     header += '\n' + extract_function(header_source, signature)
-header += '\nvoid draw(GfxRenderer&, const Rect&, const char*, bool, int, const char*, int) {}\n}\n'
+header += '\nvoid draw(const GfxRenderer&, const Rect&, const char*, bool, int, const char*, int) {}\n}\n'
 
 with tempfile.TemporaryDirectory(prefix='app-store-wifi-') as tmp:
     cpp = pathlib.Path(tmp) / 'test.cpp'

@@ -47,6 +47,7 @@ struct GfxRenderer {
     texts.emplace_back(s);
   }
   void drawRect(int x, int y, int w, int h, bool) const { outlines.push_back({x, y, w, h}); }
+  void drawRoundedRect(int x, int y, int w, int h, int, int, bool) const { outlines.push_back({x, y, w, h}); }
   void fillRect(int, int, int, int, bool) const {}
   int getTextWidth(int, const char*, EpdFontFamily::Style) const { return 90; }
   int getLineHeight(int) const { return 20; }
@@ -58,6 +59,7 @@ struct MappedInputManager {
   int x = 0, y = 0;
   bool hasTouch() const { return touch; }
   bool hasTouchHardware() const { return touch; }
+  bool isPressed(Button) const { return false; }
   bool wasReleased(Button b) const { return b == Button::Back ? back : confirm; }
   bool wasScreenTapped(int& tx, int& ty) const {
     tx = x;
