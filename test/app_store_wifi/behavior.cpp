@@ -19,6 +19,13 @@ struct Fixture {
     renderer.w = w;
     renderer.h = h;
     app.onEnter();
+    check(app.children == 1, "offline entry automatically opens existing Wi-Fi selection without input");
+    check(fetches == 0, "automatic Wi-Fi entry does not fetch before connection");
+    if (app.callback) app.callback({});
+    app.children = 0;
+    app.callback = {};
+    app.loop();
+    check(app.children == 0, "cancelled automatic connection does not reopen picker in a loop");
   }
 
   Rect button() {
@@ -98,8 +105,33 @@ int main() {
   }
   {
     Fixture f;
+    f.app.onEnter();
+    check(f.app.children == 1, "automatic entry starts exactly one picker");
+    check(bool(f.app.callback), "automatic entry registers connection result");
+    if (f.app.callback) {
+      wifiConnected = true;
+      f.app.callback({});
+      check(fetches == 0 && f.app.waits == 0, "automatic success defers fetching and render waits");
+      f.app.loop();
+      check(fetches == 1, "automatic success fetches catalog on next loop");
+    }
+  }
+  {
+    Fixture f;
+    failAllocation = true;
+    f.app.onEnter();
+    check(f.app.children == 0 && fetches == 0, "automatic allocation failure does not start or fetch");
+    f.button();
+    failAllocation = false;
+    f.input.confirm = true;
+    f.app.loop();
+    check(f.app.children == 1, "automatic allocation failure leaves explicit retry usable");
+  }
+  {
+    Fixture f;
     wifiConnected = true;
     f.app.onEnter();
+    check(f.app.children == 0, "already connected entry does not launch picker");
     f.app.loop();
     check(fetches == 1, "already connected startup fetches catalog");
   }
