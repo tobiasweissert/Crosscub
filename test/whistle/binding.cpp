@@ -4,6 +4,7 @@
 
 #include "Dictation.h"
 #include "LuaTextEntryBinding.h"
+#include "LuaWifi.h"
 #include "TestPlatform.h"
 #include "WhistleOffline.h"
 extern "C" {
@@ -28,6 +29,7 @@ class LuaRunner {
     }
   } liveDictation_;
   std::shared_ptr<TextEntrySession> textEntry_ = std::make_shared<TextEntrySession>();
+  std::shared_ptr<WifiConnection> wifiConnection_ = std::make_shared<WifiConnection>();
   static int l_dictationStart(lua_State*);
   static int l_dictationStop(lua_State*);
   static int l_dictationPoll(lua_State*);

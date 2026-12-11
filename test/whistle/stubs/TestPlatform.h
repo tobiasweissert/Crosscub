@@ -14,6 +14,7 @@ inline bool& micFail = initError;
 inline bool missing = false, hashFail = false, readFail = false, allocFail = false, taskFail = false;
 inline int inferenceResult = 0;
 inline unsigned workerStackBytes = 0;
+inline unsigned workerStackCaps = 0;
 inline void (*queued)(void*) = nullptr;
 inline void* queuedArg = nullptr;
 inline unsigned long millis() { return clockMs; }

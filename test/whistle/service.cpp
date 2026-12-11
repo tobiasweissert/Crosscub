@@ -30,6 +30,8 @@ int main() {
   assert(!d.start(0));
   // Xtensa static nested encoder/decoder frames already exceed 24 KiB.
   assert(workerStackBytes >= 65536);
+  // The stack must come from PSRAM so Wi-Fi + model download cannot fragment internal RAM.
+  assert(workerStackCaps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   d.cancel();
   vTaskDelay(0);
   assert(!d.busy());
