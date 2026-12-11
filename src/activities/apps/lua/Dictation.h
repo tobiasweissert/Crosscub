@@ -18,6 +18,8 @@ class Dictation {
   const char* state() const;
   const char* text() const { return !busy() && !cancelled_.load() ? text_ : ""; }
   const char* error() const { return !busy() && !cancelled_.load() ? error_ : ""; }
+  // Last start() rejection reason (valid while not running; empty otherwise).
+  const char* rejection() const { return rejection_; }
   static bool supported();
 
  private:
@@ -26,9 +28,9 @@ class Dictation {
   int language_ = 0;
   uint32_t deadline_ = 0;
 #if defined(CROSSCUB_WHISTLE) && !defined(SIMULATOR)
-  char text_[3073] = {}, error_[80] = {};
+  char text_[3073] = {}, error_[80] = {}, rejection_[80] = {};
 #else
-  char text_[1] = {}, error_[1] = {};
+  char text_[1] = {}, error_[1] = {}, rejection_[1] = {};
 #endif
   static void worker(void*);
   static int readModel(void*, size_t, void*, size_t);

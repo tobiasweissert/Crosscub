@@ -577,9 +577,20 @@ int LuaRunner::l_dictationStart(lua_State* L) {
     return 2;
   }
   int lang = !strcmp(language, "en") ? 0 : !strcmp(language, "de") ? 1 : -1;
-  if (lang < 0 || runner->liveDictation_.snapshot().busy || !runner->dictation_.start(lang)) {
+  if (lang < 0) {
     lua_pushnil(L);
-    lua_pushliteral(L, "Speech busy, invalid language, or insufficient memory.");
+    lua_pushliteral(L, "Invalid language. Use 'en' or 'de'.");
+    return 2;
+  }
+  if (runner->liveDictation_.snapshot().busy) {
+    lua_pushnil(L);
+    lua_pushliteral(L, "Online dictation is running. Stop it, then retry.");
+    return 2;
+  }
+  if (!runner->dictation_.start(lang)) {
+    const char* reason = runner->dictation_.rejection();
+    lua_pushnil(L);
+    lua_pushstring(L, reason[0] ? reason : "Speech busy, invalid language, or insufficient memory.");
     return 2;
   }
   lua_pushboolean(L, true);

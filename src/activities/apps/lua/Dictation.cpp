@@ -9,6 +9,7 @@
 #include <WhistleOffline.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
 #include <freertos/task.h>
 #include <mbedtls/sha256.h>
 
@@ -46,21 +47,37 @@ constexpr const char* modelPath = "/.crosscub/models/whistle_d4.cact";
 }  // namespace
 bool Dictation::supported() { return true; }
 bool Dictation::start(int language) {
-  if (busy() || (language != 0 && language != 1) || !whistleModel::acquire()) return false;
+  if (busy()) {
+    std::strcpy(rejection_, "Previous dictation is still finishing. Wait a moment, then retry.");
+    return false;
+  }
+  if (language != 0 && language != 1) {
+    std::strcpy(rejection_, "Invalid language. Use 'en' or 'de'.");
+    return false;
+  }
+  if (!whistleModel::acquire()) {
+    std::strcpy(rejection_, "Whistle model is busy. Wait for the download, then retry.");
+    return false;
+  }
   if (!notes::microphone::acquire()) {
     whistleModel::release();
+    std::strcpy(rejection_, "Microphone busy or quarantined. Wait, or restart the device.");
     return false;
   }
   language_ = language;
-  text_[0] = error_[0] = 0;
+  text_[0] = error_[0] = rejection_[0] = 0;
   cancelled_.store(false);
   stopped_.store(false);
   done_.store(false);
   phase_.store(1);
   deadline_ = millis() + 120000;
-  // Nested Xtensa engine frames exceed 24 KiB; reserve headroom for HAL calls.
-  if (xTaskCreate(worker, "whistle", 65536, this, 1, nullptr) != pdPASS) {
+  // Nested Xtensa engine frames exceed 24 KiB. The 64 KiB stack is allocated
+  // from PSRAM: a single 64 KiB internal-RAM block was the main "insufficient
+  // memory" start rejection after Wi-Fi plus model download.
+  if (xTaskCreateWithCaps(worker, "whistle", 65536, this, 1, nullptr,
+                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
     std::strcpy(error_, "Not enough memory for speech worker.");
+    std::strcpy(rejection_, "Not enough memory for speech worker.");
     phase_.store(5);
     notes::microphone::release(true);
     whistleModel::release();
