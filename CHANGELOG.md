@@ -36,6 +36,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Tapping Dictate in Notes connects to saved Wi-Fi and starts OpenAI dictation once connected.
+
 ### Crosscub
 
 - Crosscub is now a reTerminal Sticky-only continuation of currentmain. The default build, native simulator, CI and release targets no longer select other hardware.

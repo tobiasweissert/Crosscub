@@ -45,6 +45,7 @@ struct NotesDictation::Impl {
   void label(const char* value) {
     std::lock_guard<std::mutex> lock(mutex);
     status = value;
+    printf("[NSTT] status=%s\n", value);
   }
 #ifndef SIMULATOR
   static void captureEntry(void* arg) {
@@ -59,6 +60,7 @@ struct NotesDictation::Impl {
         if (n && !self.cancelled.load() && !self.stopping.load()) {
           std::lock_guard<std::mutex> lock(self.mutex);
           if (!self.queue->push(bytes, n)) {
+            printf("[NSTT] capture=overflow\n");
             self.captureFailed.store(true);
             break;
           }
@@ -125,6 +127,7 @@ struct NotesDictation::Impl {
             [&](const std::string& event) {
               if (cancel()) return false;
               if (!transcript.consume(event)) {
+                printf("[NSTT] event=rejected\n");
                 self.captureFailed.store(true);
                 return false;
               }
@@ -138,6 +141,7 @@ struct NotesDictation::Impl {
       self.mic.stop();
       self.stopping.store(true);
       while (self.capturing.load()) delay(1);
+      printf("[NSTT] capture=%u bytes=%u committed=%u complete=%u\n", captureStarted, unsigned(self.capturedBytes), committed, transcript.complete);
       self.cleanupOK = self.mic.close();  // Seal even a cancelled, never-started capture before handback.
       std::fill(self.key.begin(), self.key.end(), '\0');
       self.key.clear();

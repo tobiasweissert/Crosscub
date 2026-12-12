@@ -8,10 +8,13 @@ bool notesRealtime(const std::string& key, const std::function<bool(std::string&
 #else
   if (!notes::validKey(key) || !outgoing || !incoming) return false;
   Connection c(millis(), cancel, 60000);
+  printf("[NSTT] stage=clock\n");
   if (c.stopped()) return false;
   if (!(halClock.hasSynchronizedSystemTime() || halClock.syncSystemTimeFromNTP()) || !trustedTlsNow()) return false;
+  printf("[NSTT] stage=tls\n");
   Url origin;
   if (!parseUrl("https://api.openai.com/v1/realtime?intent=transcription", origin) || !c.open(origin)) return false;
+  printf("[NSTT] stage=upgrade\n");
   char nonce[16]; esp_fill_random(nonce, sizeof(nonce));
   const std::string challenge = notes::base64(std::string(nonce, sizeof(nonce)));
   const std::string hashInput = challenge + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -23,7 +26,10 @@ bool notesRealtime(const std::string& key, const std::function<bool(std::string&
                challenge + "\r\nAuthorization: Bearer " + key + "\r\n\r\n")) return false;
   size_t budget = 8192;
   std::string line;
-  if (!c.line(line, budget) || line.compare(0, 13, "HTTP/1.1 101 ") != 0) return false;
+  if (!c.line(line, budget)) return false;
+  if (line.size() >= 12 && line.compare(0, 9, "HTTP/1.1 ") == 0 && line.find_first_not_of("0123456789", 9) >= 12)
+    printf("[NSTT] http=%d\n", atoi(line.substr(9, 3).c_str()));
+  if (line.compare(0, 13, "HTTP/1.1 101 ") != 0) return false;
   bool upgrade = false, connection = false, accepted = false, headersComplete = false;
   while (c.line(line, budget)) {
     if (line.empty()) { headersComplete = true; break; }
@@ -40,6 +46,7 @@ bool notesRealtime(const std::string& key, const std::function<bool(std::string&
     if (name == "sec-websocket-extensions" || name == "sec-websocket-protocol") return false;
   }
   if (!headersComplete || !upgrade || !connection || !accepted) return false;
+  printf("[NSTT] stage=session\n");
   notes::WebSocket wire;
   while (!c.stopped()) {
     std::string message;
@@ -53,7 +60,10 @@ bool notesRealtime(const std::string& key, const std::function<bool(std::string&
     unsigned opcode = 0;
     int result;
     while ((result = wire.next(message, opcode)) == 1) {
-      if (opcode == 8) return false;
+      if (opcode == 8) {
+        if (message.size() >= 2) printf("[NSTT] close=%u\n", unsigned(uint8_t(message[0])) * 256 + uint8_t(message[1]));
+        return false;
+      }
       if (opcode == 9 && !c.write(notes::WebSocket::frame(message, 10, esp_random()))) return false;
       if (opcode == 1 && !incoming(message)) return true;
     }

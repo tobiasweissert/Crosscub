@@ -104,10 +104,8 @@ return function(value,save,validate,settings)
   end
   E.cursor=p;redraw()
  end
- function E.start()
-  if E.busy or settings.secret then return end
-  E.leaving=false;E.leavingPainted=false;E.stopping=false
-  if not settings.offlineLanguage and not smudge.notes_dictation_start then E.status='Dictation needs updated firmware';redraw();return end
+ local wifiPending=false
+ local function beginDictation()
   -- Dictation inserts at the caret; it never implicitly deletes a selection.
   E.selection=nil
   local ok,err
@@ -120,14 +118,44 @@ return function(value,save,validate,settings)
   else local _,status=smudge.notes_dictation_poll();E.status=status end
   redraw()
  end
- function E.stop()E.stopping=true;if settings.offlineLanguage then smudge.dictation_stop() elseif smudge.notes_dictation_stop then smudge.notes_dictation_stop()end;E.status='Finishing';redraw()end
+ function E.start()
+  if E.busy or settings.secret then return end
+  E.leaving=false;E.leavingPainted=false;E.stopping=false
+  if not settings.offlineLanguage and not smudge.notes_dictation_start then E.status='Dictation needs updated firmware';redraw();return end
+  if not settings.offlineLanguage and smudge.wifi_connect and smudge.wifi_poll then
+   if smudge.notes_key_status and not smudge.notes_key_status() then
+    E.status='Set an OpenAI key in Notes options';redraw();return
+   end
+   if not smudge.wifi_connect() then E.status='Wi-Fi unavailable; check network settings';redraw();return end
+   wifiPending=true;E.busy=true;E.active=true;E.status='Connecting to Wi-Fi';redraw()
+   return
+  end
+  beginDictation()
+ end
+ local function cancelWifi()
+  wifiPending=false
+  if smudge.wifi_cancel then smudge.wifi_cancel()end
+  E.busy=false;E.active=false
+ end
+ function E.stop()
+  if wifiPending then cancelWifi();E.status='Stopped; text kept';redraw();return end
+  E.stopping=true;if settings.offlineLanguage then smudge.dictation_stop() elseif smudge.notes_dictation_stop then smudge.notes_dictation_stop()end;E.status='Finishing';redraw()end
  function E.cancel()
+  if wifiPending then cancelWifi() end
   if settings.offlineLanguage then smudge.dictation_cancel() elseif not settings.secret and smudge.notes_dictation_cancel then smudge.notes_dictation_cancel()end
   E.busy=false;E.active=false;liveHistory=nil;E.leaving=false;E.leavingPainted=false
   if settings.secret then E.value='';E.cursor=1;E.selection=nil end
  end
  function E.update()
   if not E.active then return end
+  if wifiPending then
+   local state,busy,err=smudge.wifi_poll()
+   if busy then return end
+   wifiPending=false;E.busy=false;E.active=false
+   if state=='connected' then beginDictation()
+   else E.status=(err and err~='') and err or 'Wi-Fi cancelled; tap Dictate to retry';redraw() end
+   return
+  end
   local text,status,busy
   if settings.offlineLanguage then
    local state,_,err,chunk,missed=smudge.dictation_poll()
@@ -227,7 +255,7 @@ return function(value,save,validate,settings)
    local _,line=before:gsub('\n','');local tail=before:match('[^\n]*$') or ''
    local col=1;for i=1,#tail do if tail:byte(i)<128 or tail:byte(i)>=192 then col=col+1 end end
    E.positionLabel='Line '..(line+1)..', col '..col
-   E.modeLabel=E.busy and settings.offlineLanguage and (E.stopping and 'Finishing' or E.status=='Loading model' and 'Loading' or 'Listening') or E.busy and (E.status=='Listening' and 'Listening' or E.status=='Connecting' and 'Connecting' or 'Finishing') or E.selection and 'Selecting' or E.cursorMode and 'Moving' or 'Typing'
+   E.modeLabel=E.busy and settings.offlineLanguage and (E.stopping and 'Finishing' or E.status=='Loading model' and 'Loading' or 'Listening') or E.busy and (E.status=='Listening' and 'Listening' or (wifiPending or E.status=='Connecting') and 'Connecting' or 'Finishing') or E.selection and 'Selecting' or E.cursorMode and 'Moving' or 'Typing'
    smudge.rect(0,bottom,w,1,true,true)
    F.text(E.positionLabel,16,bottom+16,10)
    F.center(E.modeLabel,F.box(w//2-30,bottom,w//2-90,44),10)

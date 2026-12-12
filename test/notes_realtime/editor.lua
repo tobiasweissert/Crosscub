@@ -50,3 +50,22 @@ history.insert('!');history.history('undo');history.insert('?');history.history(
 secret.history('undo');assert(secret.value=='','secret history must never retain key bytes')
 print('Notes UTF-8 cursor/selection/replacement and live insertion anchors OK')
 print('Notes live editable draft/manual edit/UTF-8/capacity/save/no-review controller OK')
+
+local wifiState,requests,cancels='connecting',0,0
+smudge.notes_key_status=function()return true end
+smudge.wifi_connect=function()requests=requests+1;return true end
+smudge.wifi_poll=function()return wifiState,wifiState=='connecting','' end
+smudge.wifi_cancel=function()cancels=cancels+1 end
+local waiting=E('draft',function()return true end,N.validate)
+local before=started
+waiting.start();waiting.start();waiting.update()
+assert(requests==1 and waiting.busy and started==before)
+waiting.stop();wifiState='connected';waiting.update()
+assert(cancels==1 and started==before and waiting.value=='draft')
+wifiState='error';waiting.start();waiting.update()
+assert(not waiting.busy and started==before)
+wifiState='connected';waiting.start();waiting.update();waiting.update()
+assert(requests==3 and started==before+1)
+waiting.cancel()
+smudge.notes_key_status=function()return false end
+waiting.start();assert(requests==3 and not waiting.active)

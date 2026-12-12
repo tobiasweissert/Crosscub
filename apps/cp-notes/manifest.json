@@ -1,9 +1,9 @@
 {
   "id": "cp-notes",
   "name": "Notes",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "author": "CrossPlay contributors; Lua port",
-  "description": "Local notes, checklists, and English or German offline dictation. Pair a phone to paste an OpenAI API key on firmware with Phone setup support. Earlier firmware supports manual key entry.",
+  "description": "Local notes and checklists with English or German offline dictation. OpenAI dictation connects to saved Wi-Fi automatically. Use Phone setup to enter your API key on firmware 2.0.15 or later.",
   "entry": "main.lua",
   "min_api": 2
 }
