@@ -107,5 +107,26 @@ int main() {
   assert(!d.busy());
   assert(!powered);
   assert(!*d.text());
+  // The cooperative fixture fills both slots, then sends Stop. Polling must
+  // deliver both buffered clips, including the one completed after Stop.
+  static unsigned pcmBytes = 0, delivered = 0;
+  onMicRead = [](size_t bytes) {
+    pcmBytes += bytes;
+    if (pcmBytes >= 2 * 64000 * sizeof(int16_t)) owner->stop();
+  };
+  onDelay = []() {
+    if (*owner->chunk()) {
+      ++delivered;
+      owner->acknowledge();
+    }
+  };
+  assert(d.start(1, true));
+  vTaskDelay(0);
+  assert(!d.busy() && !*d.error() && !d.missedAudio());
+  assert(delivered == 1 && *d.chunk());
+  d.acknowledge();
+  assert(!*d.chunk());
+  onDelay = nullptr;
+  onMicRead = nullptr;
   printf("Actual Dictation worker lifecycle fixture: PASS (mic starts=%d ends=%d)\n", micBegins, micEnds);
 }

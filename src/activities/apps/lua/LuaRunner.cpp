@@ -587,7 +587,7 @@ int LuaRunner::l_dictationStart(lua_State* L) {
     lua_pushliteral(L, "Online dictation is running. Stop it, then retry.");
     return 2;
   }
-  if (!runner->dictation_.start(lang)) {
+  if (!runner->dictation_.start(lang, lua_toboolean(L, 2))) {
     const char* reason = runner->dictation_.rejection();
     lua_pushnil(L);
     lua_pushstring(L, reason[0] ? reason : "Speech busy, invalid language, or insufficient memory.");
@@ -613,13 +613,19 @@ int LuaRunner::l_dictationPoll(lua_State* L) {
   lua_pushstring(L, speech.state());
   lua_pushstring(L, speech.text());
   lua_pushstring(L, speech.error());
-  return 3;
+  const char* chunk = speech.chunk();
+  lua_pushstring(L, chunk);
+  lua_pushboolean(L, speech.missedAudio());
+  if (*chunk) speech.acknowledge();
+  return 5;
 }
 
 void LuaRunner::registerSmudgeApi() {
   lua_newtable(L);  // table 'smudge' (and 'ink')
   registerWifi(L, *wifiConnection_);
   registerTextEntryApi(L, *textEntry_);
+  lua_pushboolean(L, true);
+  lua_setfield(L, -2, "dictation_streaming");
   lua_pushcfunction(L, l_dictationStart);
   lua_setfield(L, -2, "dictation_start");
   lua_pushcfunction(L, l_dictationStop);

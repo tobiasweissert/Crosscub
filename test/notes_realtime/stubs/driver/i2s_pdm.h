@@ -5,6 +5,7 @@
 class NotesMicrophone;
 inline NotesMicrophone* activeMic = nullptr;
 inline std::function<void(NotesMicrophone*)> duringCreate;
+inline void (*onMicRead)(size_t) = nullptr;
 inline unsigned creates = 0, deletes = 0, disables = 0, sampleRate = 0;
 inline int clk = 0, data = 0;
 inline bool initError = false, disableError = false, deleteError = false, createError = false, enableError = false;
@@ -65,5 +66,6 @@ inline int i2s_channel_read(i2s_chan_handle_t, void* p, size_t n, size_t* count,
   if (timeout != 0) return -1;
   memset(p, 0, n);
   *count = n;
+  if (onMicRead) onMicRead(n);
   return 0;
 }

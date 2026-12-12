@@ -1,3 +1,9 @@
+## [2.0.13] - 2026-12-12
+
+### Changed
+
+- Notes offline dictation opens the editor and inserts recognized four-second clips while you speak. The SD model is verified once per session. Stop finishes pending speech and leaves the draft editable.
+
 ## [2.0.3]
 
 ### Added

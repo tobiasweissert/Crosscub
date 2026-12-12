@@ -1,5 +1,6 @@
 #include "Dictation.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "WhistleModelLease.h"
@@ -42,11 +43,12 @@ struct IO {
   Dictation* owner;
   HalFile* file;
   uint32_t yieldAt;
+  size_t position = 0;
 };
 constexpr const char* modelPath = "/.crosscub/models/whistle_d4.cact";
 }  // namespace
 bool Dictation::supported() { return true; }
-bool Dictation::start(int language) {
+bool Dictation::start(int language, bool stream) {
   if (busy()) {
     std::strcpy(rejection_, "Previous dictation still finishing. Retry.");
     return false;
@@ -64,6 +66,9 @@ bool Dictation::start(int language) {
     std::strcpy(rejection_, "Microphone quarantined. Restart the device.");
     return false;
   }
+  streaming_ = stream;
+  pending_.store(false);
+  missed_.store(false);
   language_ = language;
   text_[0] = error_[0] = rejection_[0] = 0;
   cancelled_.store(false);
@@ -103,16 +108,108 @@ int Dictation::checkCancel(void* ptr) {
 }
 int Dictation::readModel(void* ptr, size_t off, void* dst, size_t n) {
   auto& io = *static_cast<IO*>(ptr);
-  if (!io.file->seek(off)) return 0;
+  if (off != io.position && !io.file->seek(off)) return 0;
   auto* bytes = static_cast<uint8_t*>(dst);
   while (n) {
     if (checkCancel(ptr)) return 0;
     size_t count = n > 4096 ? 4096 : n;
     if (io.file->read(bytes, count) != static_cast<int>(count)) return 0;
+    off += count;
+    io.position = off;
     bytes += count;
     n -= count;
   }
   return 1;
+}
+// Two PSRAM PCM windows cover capture during inference. The consumer releases
+// each window as soon as it has converted it into its reusable float buffer.
+struct Dictation::Capture {
+  Dictation* owner;
+  int16_t* pcm;
+  size_t length[2]{};
+  std::atomic<unsigned> written{0}, consumed{0};
+  std::atomic<bool> finish{false}, done{false};
+  const char* error = nullptr;
+  bool healthy = true;
+};
+void Dictation::capture(void* arg) {
+  auto& c = *static_cast<Capture*>(arg);
+  NotesMicrophone mic;
+  if (!mic.begin(16000)) c.error = "Microphone unavailable.";
+  size_t used = 0;
+  unsigned window = 0;
+  int16_t discard[128];
+  uint32_t last = millis();
+  while (!c.error && !c.finish.load() && !c.owner->stopped_.load()) {
+    const bool full = window - c.consumed.load() == 2;
+    size_t count = std::min<size_t>(512, 64000 - used);
+    auto* dest = c.pcm + (window % 2) * 64000 + used;
+    if (full) {
+      dest = discard;
+      count = sizeof(discard) / sizeof(discard[0]);
+    }
+    const size_t bytes = mic.read(reinterpret_cast<uint8_t*>(dest), count * sizeof(*dest));
+    if (bytes > count * sizeof(*dest) || bytes % 2 || millis() - last > 500) {
+      c.error = "Microphone read timed out or failed.";
+      break;
+    }
+    if (bytes) last = millis();
+    if (full && bytes) c.owner->missed_.store(true);
+    if (!full) used += bytes / 2;
+    if (used == 64000) {
+      c.length[window % 2] = used;
+      c.written.store(++window);
+      used = 0;
+    }
+    if (!bytes) vTaskDelay(1);
+  }
+  if (used >= 4000 && !c.error) {
+    c.length[window % 2] = used;
+    c.written.store(window + 1);
+  }
+  c.healthy = mic.close();
+  c.done.store(true);
+  vTaskDelete(nullptr);
+}
+
+const char* Dictation::stream(void* io, float* audio, bool& healthy) {
+  auto* pcm = static_cast<int16_t*>(heap_caps_malloc(128000 * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!pcm) return "Not enough PSRAM for streaming.";
+  Capture c{this, pcm};
+  const char* error = nullptr;
+  if (xTaskCreate(capture, "notes-mic", 4096, &c, 2, nullptr) != pdPASS) {
+    error = "Could not start microphone worker.";
+  } else {
+    phase_.store(2);
+    unsigned next = 0;
+    while (!cancelled_.load()) {
+      const bool finished = c.done.load();
+      if (next == c.written.load()) {
+        if (finished) break;
+        vTaskDelay(1);
+        continue;
+      }
+      const size_t n = c.length[next % 2];
+      const auto* samples = pcm + (next % 2) * 64000;
+      for (size_t i = 0; i < n; ++i) audio[i] = samples[i] / 32768.f;
+      c.consumed.store(++next);
+      while (pending_.load() && !cancelled_.load()) vTaskDelay(1);
+      if (cancelled_.load()) break;
+      deadline_ = millis() + 120000;
+      int rc = whistle_offline(readModel, checkCancel, io, audio, n, language_, text_, sizeof(text_), nullptr);
+      if (rc == WHISTLE_OK) pending_.store(true);
+      else if (rc != WHISTLE_AUDIO) {
+        error = rc == WHISTLE_MEMORY ? "Not enough PSRAM for speech." : "Transcription failed or timed out.";
+        break;
+      }
+    }
+    c.finish.store(true);
+    while (!c.done.load()) vTaskDelay(1);
+    healthy = c.healthy;
+    if (!error) error = c.error;
+  }
+  heap_caps_free(pcm);
+  return error;
 }
 void Dictation::worker(void* ptr) {
   auto* self = static_cast<Dictation*>(ptr);
@@ -125,11 +222,12 @@ void Dictation::run() {
   HalFile file;
   IO io{this, &file, static_cast<uint32_t>(millis())};
   const char* failure = nullptr;
+  bool streamHealthy = true;
   float* audio = nullptr;
   size_t samples = 0;
   NotesMicrophone microphone;
   do {
-    if (checkCancel(&io)) break;
+    if (checkCancel(&io) || stopped_.load()) break;
     if (!Storage.openFileForRead("WHISTLE", modelPath, file) || file.size() != WHISTLE_MODEL_BYTES) {
       failure = "Missing/unsupported Whistle SD model.";
       break;
@@ -142,7 +240,7 @@ void Dictation::run() {
     for (size_t off = 0; !hashStatus && off < WHISTLE_MODEL_BYTES;) {
       size_t n = WHISTLE_MODEL_BYTES - off;
       if (n > sizeof(block)) n = sizeof(block);
-      if (!readModel(&io, off, block, n)) {
+      if (stopped_.load() || !readModel(&io, off, block, n)) {
         hashStatus = -1;
         break;
       }
@@ -158,6 +256,7 @@ void Dictation::run() {
       hex[2 * i + 1] = digits[digest[i] & 15];
     }
     hex[64] = 0;
+    if (stopped_.load()) break;
     if (hashStatus) {
       failure = static_cast<int32_t>(millis() - deadline_) >= 0
                     ? "Whistle model read timed out. Retry."
@@ -175,6 +274,10 @@ void Dictation::run() {
       break;
     }
     if (checkCancel(&io) || stopped_.load()) break;
+    if (streaming_) {
+      failure = stream(&io, audio, streamHealthy);
+      break;
+    }
     if (!microphone.begin(16000)) {
       failure = "Microphone unavailable.";
       break;
@@ -216,12 +319,14 @@ void Dictation::run() {
                                           : "No clear speech. Try again.";
     }
   } while (false);
-  const bool healthy = microphone.close();
+  const bool healthy = microphone.close() && streamHealthy;
   if (!healthy) failure = "Microphone cleanup failed; restart device.";
   heap_caps_free(audio);
   file.close();
   notes::microphone::release(healthy);
-  if (cancelled_.load())
+  if (streaming_) {
+    if (failure) std::strcpy(error_, failure);
+  } else if (cancelled_.load())
     text_[0] = 0;
   else if (failure) {
     text_[0] = 0;
@@ -232,7 +337,7 @@ void Dictation::run() {
 }
 #else
 bool Dictation::supported() { return false; }
-bool Dictation::start(int) { return false; }
+bool Dictation::start(int, bool) { return false; }
 void Dictation::close() { cancel(); }
 #endif
 }  // namespace ink

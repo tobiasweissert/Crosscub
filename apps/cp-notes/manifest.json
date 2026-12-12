@@ -1,9 +1,9 @@
 {
   "id": "cp-notes",
   "name": "Notes",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "author": "CrossPlay contributors; Lua port",
-  "description": "Local notes and checklists with touch-to-caret editing, Undo/Redo and explicit Save. Crosscub 2.0.9 connects saved Wi-Fi on explicit Whistle model Download, with native network selection, cancel and retry. Older firmware retains manual Wi-Fi/SD setup.",
+  "description": "Local notes and checklists with continuous offline dictation on Crosscub 2.0.13. Choose English or German to insert recognized phrases into the editor, then Stop and Save.",
   "entry": "main.lua",
   "min_api": 2
 }

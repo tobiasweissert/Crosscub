@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix='whistle-', dir=str(ROOT / 'test/whistle
                     str(ROOT/'src/hal/NotesMicrophone.cpp'),'-DCROSSCUB_WHISTLE=1',str(ROOT/'test/whistle/binding.cpp'),
                     str(ROOT/'src/activities/apps/lua/Dictation.cpp'),*objects,'-lm','-o',str(binding)],check=True)
     subprocess.run([str(binding)],check=True)
-    for script in ['notes.lua', 'notes_ui.lua', 'notes_touch.lua', 'notes_storage.lua', 'notes_creation.lua', 'notes_model.lua', '../crossplay_ports/notes.lua']:
+    for script in ['notes.lua', 'notes_streaming.lua', 'notes_ui.lua', 'notes_touch.lua', 'notes_storage.lua', 'notes_creation.lua', 'notes_model.lua', '../crossplay_ports/notes.lua']:
         subprocess.run([str(lua), str(ROOT/'test/whistle'/script)], cwd=ROOT/'apps/cp-notes', check=True)
 assert source_snapshot()==snapshot, 'Production source changed during qualification; repeat the complete gate'
 print('Production snapshot SHA256='+hashlib.sha256(json.dumps(snapshot,sort_keys=True).encode()).hexdigest())

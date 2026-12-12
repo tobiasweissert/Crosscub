@@ -21,7 +21,9 @@ inline unsigned long millis() { return clockMs; }
 inline void vTaskDelete(void*) {}
 inline unsigned withCapsDeletes = 0;
 inline void vTaskDeleteWithCaps(void*) { ++withCapsDeletes; }
+inline void (*onDelay)() = nullptr;
 inline void vTaskDelay(unsigned n) {
+  if (onDelay) onDelay();
   clockMs += n;
   if (queued) {
     auto f = queued;
