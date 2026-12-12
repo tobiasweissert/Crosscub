@@ -1,3 +1,9 @@
+## [Notes 0.1.11] - 2026-12-12
+
+### Fixed
+
+- Tapping Dictate connects to saved Wi-Fi and starts OpenAI dictation once connected.
+
 ## [Unreleased]
 
 ### Fixed
