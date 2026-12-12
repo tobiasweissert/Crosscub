@@ -1,9 +1,9 @@
 {
   "id": "cp-notes",
   "name": "Notes",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "author": "CrossPlay contributors; Lua port",
-  "description": "Local notes and checklists with continuous offline dictation on Crosscub 2.0.13. Choose English or German to insert recognized phrases into the editor, then Stop and Save.",
+  "description": "Local notes, checklists, and English or German offline dictation. Pair a phone to paste an OpenAI API key on firmware with Phone setup support. Earlier firmware supports manual key entry.",
   "entry": "main.lua",
   "min_api": 2
 }
