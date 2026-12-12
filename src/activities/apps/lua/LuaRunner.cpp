@@ -616,7 +616,10 @@ int LuaRunner::l_dictationPoll(lua_State* L) {
   const char* chunk = speech.chunk();
   lua_pushstring(L, chunk);
   lua_pushboolean(L, speech.missedAudio());
-  if (*chunk) speech.acknowledge();
+  if (*chunk) {
+    printf("[WHISTLE] editor poll received %u bytes\n", (unsigned)strlen(chunk));
+    speech.acknowledge();
+  }
   return 5;
 }
 

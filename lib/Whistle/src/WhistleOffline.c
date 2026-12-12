@@ -20,7 +20,7 @@
 #endif
 #define LIMIT 6000000u
 #define TENSORS 533u
-#define META (196u + 112u + TENSORS * 44u)
+#define META sizeof(WhistleModelDirectory)
 #define CACHE 174080u
 
 typedef struct {
@@ -32,6 +32,7 @@ typedef struct {
   size_t bytes[1024], live, peak, reads;
   void* resident[TENSORS];
   unsigned char* cache;
+  void* weight_scratch;
   uint32_t cached;
   nd_whistle w;
 } Context;
@@ -41,14 +42,22 @@ static void fail(int code) { longjmp(current->abort, -code); }
 static void poll(void) {
   if (current->cancel && current->cancel(current->user)) fail(WHISTLE_CANCELLED);
 }
-void* whistle_alloc(size_t n) {
+static void* allocate(size_t n, int hot) {
   Context* c = current;
   poll();
   if (!n) n = 1;
   if (n > LIMIT - c->live) fail(WHISTLE_MEMORY);
   for (size_t i = 0; i < 1024; i++)
     if (!c->ptr[i]) {
-      void* p = RAW_ALLOC(n);
+      void* p = NULL;
+#ifdef ESP_PLATFORM
+      // Keep headroom for I2S, SD and the UI. PSRAM remains the fallback.
+      if (hot && heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= n + 48u * 1024u)
+        p = heap_caps_malloc(n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
+      (void)hot;
+#endif
+      if (!p) p = RAW_ALLOC(n);
       if (!p) fail(WHISTLE_MEMORY);
       c->ptr[i] = p;
       c->bytes[i] = n;
@@ -59,6 +68,15 @@ void* whistle_alloc(size_t n) {
   fail(WHISTLE_MEMORY);
   return NULL;
 }
+void* whistle_alloc(size_t n) { return allocate(n, 0); }
+
+void* whistle_weight_scratch(void) {
+  /* Two aligned 2048-byte weight rows and unpack lookup tables. All row
+   * jobs finish before the next matrix starts, so they share one allocation. */
+  if (!current->weight_scratch) current->weight_scratch = allocate(32 + 2 * 2048 + 1024 + 512, 1);
+  return current->weight_scratch;
+}
+
 void* whistle_calloc(size_t n, size_t size) {
   if (size && n > SIZE_MAX / size) fail(WHISTLE_MEMORY);
   void* p = whistle_alloc(n * size);
@@ -135,8 +153,8 @@ static void validate(void* metadata) {
   }
   if ((crc ^ ~0u) != 0x38cd5889u) fail(WHISTLE_MODEL);
 }
-int whistle_offline(WhistleRead read_at, WhistleCancel cancelled, void* ctx, const float* audio, size_t n, int lang,
-                    char* text, size_t cap, WhistleMetrics* metrics) {
+int whistle_offline_session(WhistleRead read_at, WhistleCancel cancelled, void* ctx, const float* audio, size_t n, int lang,
+                    char* text, size_t cap, WhistleMetrics* metrics, const WhistleModelDirectory* verified_directory) {
   if (text && cap) text[0] = 0;
   if (!read_at || !audio || !text || cap < 3073 || n < 4000 || n > 64000 || lang < 0 || lang > 1) return WHISTLE_AUDIO;
   for (size_t i = 0; i < n; i++)
@@ -151,21 +169,29 @@ int whistle_offline(WhistleRead read_at, WhistleCancel cancelled, void* ctx, con
   current = c;
   int jumped = setjmp(c->abort);
   if (!jumped) {
-    void* meta = whistle_alloc(META);
-    validate(meta);
+    if (metrics) metrics->stage = "detect";
+    uint32_t first = 0, last = 0;
+    if (!nd_whistle_find_speech(audio, n, 0.f, 6.f, 300, &first, &last)) fail(WHISTLE_AUDIO);
+    n = last - first;
+    audio += first;
+    if (metrics) metrics->stage = "model";
+    const void* meta = verified_directory;
+    if (!meta) {
+      void* scratch = whistle_alloc(META);
+      validate(scratch);
+      meta = scratch;
+    }
     c->cache = whistle_alloc(CACHE);
     c->cached = UINT32_MAX;
     if (nd_whistle_open_reader(&c->w, meta, WHISTLE_MODEL_BYTES, tensor, c) != 0) fail(WHISTLE_MODEL);
     c->w.max_seq = 96;
     c->w.retry_langs = 0;
     c->w.accept = NULL;
-    uint32_t first = 0, last = 0;
-    if (!nd_whistle_find_speech(audio, n, 0.f, 6.f, 300, &first, &last)) fail(WHISTLE_AUDIO);
-    n = last - first;
-    audio += first;
+    if (metrics) metrics->stage = "encode";
     uint32_t frames = nd_whistle_frames(&c->w, n), ids[96];
     float* enc = whistle_alloc((size_t)frames * c->w.d * sizeof(float));
     if (nd_whistle_encode(&c->w, audio, n, enc) != 0) fail(WHISTLE_AUDIO);
+    if (metrics) metrics->stage = "decode";
     int count = nd_whistle_decode(&c->w, enc, frames, lang, ids, 96);
     if (count < 0) fail(WHISTLE_AUDIO);
     if (count >= 94) fail(WHISTLE_OVERFLOW);
@@ -184,4 +210,9 @@ int whistle_offline(WhistleRead read_at, WhistleCancel cancelled, void* ctx, con
   current = NULL;
   if (jumped) text[0] = 0;
   return -jumped;
+}
+
+int whistle_offline(WhistleRead read_at, WhistleCancel cancelled, void* ctx, const float* audio, size_t n, int lang,
+                    char* text, size_t cap, WhistleMetrics* metrics) {
+  return whistle_offline_session(read_at, cancelled, ctx, audio, n, lang, text, cap, metrics, NULL);
 }

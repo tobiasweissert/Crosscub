@@ -25,8 +25,8 @@ void* operator new(size_t n, const std::nothrow_t&) noexcept {
   }
 }
 // Production workers + production checked HAL; only hardware/provider/model boundaries are scripted.
-extern "C" int whistle_offline(WhistleRead, WhistleCancel, void*, const float*, size_t, int, char* out, size_t,
-                               WhistleMetrics*) {
+extern "C" int whistle_offline_session(WhistleRead, WhistleCancel, void*, const float*, size_t, int, char* out, size_t,
+                               WhistleMetrics*, const WhistleModelDirectory*) {
   assert(!rail);
   strcpy(out, "fixture");
   return WHISTLE_OK;

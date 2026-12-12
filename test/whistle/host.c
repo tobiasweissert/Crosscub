@@ -45,6 +45,9 @@ int main(int argc, char** argv) {
   assert(whistle_offline(read_at, cancelled, NULL, audio, 64000, 0, text, sizeof(text), &m) == WHISTLE_CANCELLED);
   assert(!text[0] && reads == 0);
   cancel_now = 0;
+  assert(whistle_offline(read_at, cancelled, NULL, audio, 64000, 0, text, sizeof(text), &m) == WHISTLE_AUDIO);
+  assert(reads == 0 && !text[0]);
+  for (int i = 1600; i < 3520; ++i) audio[i] = (i & 1) ? .05f : -.05f;
   no_read = 1;
   cancel_on_read = 1;
   assert(whistle_offline(read_at, cancelled, NULL, audio, 64000, 0, text, sizeof(text), &m) == WHISTLE_CANCELLED);
@@ -59,12 +62,6 @@ int main(int argc, char** argv) {
   assert(argc == 3);
   model = fopen(argv[1], "rb");
   assert(model);
-  change_metadata_on_reread = 1;
-  header_reads = 0;
-  assert(whistle_offline(read_at, cancelled, NULL, audio, 4000, 0, text, sizeof(text), &m) == WHISTLE_AUDIO);
-  assert(header_reads == 1 && !text[0]);
-  change_metadata_on_reread = 0;
-  puts("Validated model metadata is retained without an SD reread: PASS");
   FILE* clip = fopen(argv[2], "rb");
   assert(clip);
   short pcm[64000];
@@ -79,11 +76,25 @@ int main(int argc, char** argv) {
   assert(whistle_offline(read_at, cancelled, NULL, audio, n, 0, text, sizeof(text), &m) == WHISTLE_CANCELLED);
   assert(!text[0]);
   cancel_after = 0;
+  WhistleModelDirectory directory;
+  rewind(model);
+  assert(fread(&directory, 1, sizeof(directory), model) == sizeof(directory));
+  char first_text[3073];
+  size_t first_bytes = 0;
+  change_metadata_on_reread = 1;
   for (int iteration = 0; iteration < 2; iteration++) {
-    reads = 0;
-    int rc = whistle_offline(read_at, cancelled, NULL, audio, n, 0, text, sizeof(text), &m);
+    reads = header_reads = 0;
+    int rc = whistle_offline_session(read_at, cancelled, NULL, audio, n, 0, text, sizeof(text), &m,
+                                     iteration ? &directory : NULL);
     printf("rc=%d transcript=%s reads=%u peak=%zu read_bytes=%zu\n", rc, text, reads, m.peak_bytes, m.read_bytes);
-    assert(rc == 0);
+    assert(rc == 0 && header_reads == (iteration ? 0u : 1u));
+    if (!iteration) {
+      strcpy(first_text, text);
+      first_bytes = m.read_bytes;
+    } else {
+      assert(strcmp(first_text, text) == 0);
+      assert(first_bytes - m.read_bytes == WHISTLE_MODEL_BYTES);
+    }
     assert(strstr(text, "fellow") != NULL);
     assert(m.peak_bytes <= 6000000);
   }

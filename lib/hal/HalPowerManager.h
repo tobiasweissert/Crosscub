@@ -29,9 +29,8 @@ class HalPowerManager {
                                           // path only — legacy I2C path stores 0-100 directly)
   mutable unsigned long _batteryLastPollMs = 0;  // Timestamp of last battery read in milliseconds
 
-  enum LockMode { None, NormalSpeed };
-  LockMode currentLockMode = None;
-  SemaphoreHandle_t modeMutex = nullptr;  // Protect access to currentLockMode
+  unsigned normalSpeedLocks = 0;
+  SemaphoreHandle_t modeMutex = nullptr;  // Protect frequency and lock count
 
  public:
 #if defined(BOARD_HAS_PSRAM)
@@ -79,7 +78,6 @@ class HalPowerManager {
   // full performance. When the Lock instance is destroyed (goes out of scope), power saving will be re-enabled.
   class Lock {
     friend class HalPowerManager;
-    bool valid = false;
 
    public:
     explicit Lock();

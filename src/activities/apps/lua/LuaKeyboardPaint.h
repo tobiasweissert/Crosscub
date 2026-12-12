@@ -159,6 +159,10 @@ inline int snapshot(lua_State* L) {
     owner.paintSnapshot(static_cast<size_t>(cursor - 1), shifted, symbols, static_cast<int>(focus - 1),
                         static_cast<int>(language), selection ? static_cast<size_t>(selection - 1) : std::string::npos,
                         masked, static_cast<int>(top));
+    if (lua_toboolean(L, 14) && !masked) {
+      printf("[NOTES-PAINT] bytes=%u cursor=%d field=%d..%d\n", (unsigned)textSize,
+             (int)cursor, (int)top, owner.snapshotFieldBottom());
+    }
     status = lua_pcall(L, 1, 1, 0);
   }
   // Propagate only after all native owning objects have been destroyed.

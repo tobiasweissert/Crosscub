@@ -1,3 +1,17 @@
+## [2.0.14] - 2026-12-12
+
+### Added
+
+- Offline dictation submits short phrases after a pause and skips quiet windows while the decoder is busy.
+
+### Changed
+
+- Offline Notes dictation reuses the verified model directory across phrases and keeps the CPU at normal speed during recognition while recording the next clip.
+
+### Fixed
+
+- Notes restores microphone power after deep sleep. Offline dictation removes microphone DC offset before recognizing speech and skips SD model reads for quiet clips.
+
 ## [2.0.13] - 2026-12-12
 
 ### Changed

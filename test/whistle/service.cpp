@@ -7,11 +7,17 @@
 #include "WhistleOffline.h"
 // Lifecycle fixture only: hardware, SHA and inference are controlled here.
 // Real model inference and checksum rejection run independently in host.c.
-extern "C" int whistle_offline(WhistleRead, WhistleCancel cancel, void* ctx, const float*, size_t n, int lang,
-                               char* out, size_t, WhistleMetrics*) {
+extern "C" int whistle_offline_session(WhistleRead, WhistleCancel cancel, void* ctx, const float* audio, size_t n, int lang,
+                               char* out, size_t, WhistleMetrics*, const WhistleModelDirectory*) {
   assert(n >= 4000 && n <= 64000);
   assert(lang == 0 || lang == 1);
   assert(!powered);
+  if (onMicRead) {
+    assert(n < 64000 && n >= 16000);
+    bool heard = false;
+    for (size_t i = 1; i < n; ++i) heard |= audio[i] - audio[i - 1] == 200.f / 32768.f;
+    assert(heard);
+  }
   if (cancel(ctx)) return WHISTLE_CANCELLED;
   if (!inferenceResult) std::strcpy(out, "fixture transcript, not an inference result");
   return inferenceResult;
@@ -110,7 +116,14 @@ int main() {
   // The cooperative fixture fills both slots, then sends Stop. Polling must
   // deliver both buffered clips, including the one completed after Stop.
   static unsigned pcmBytes = 0, delivered = 0;
-  onMicRead = [](size_t bytes) {
+  micRailHeldLow = true; // Sticky wake after powerDownRailsForSleep().
+  onMicRead = [](void* dest, size_t bytes) {
+    assert(powered && !micRailHeldLow);
+    auto* pcm = static_cast<int16_t*>(dest);
+    // Two short utterances with pauses, then a quiet window while both queue slots are full.
+    const size_t sample = pcmBytes / sizeof(int16_t);
+    const bool speaking = sample < 16000 || (sample >= 32000 && sample < 48000);
+    for (size_t i = 0; i < bytes / 2; ++i) pcm[i] = speaking ? (i % 2 ? 1400 : 1200) : 1300;
     pcmBytes += bytes;
     if (pcmBytes >= 2 * 64000 * sizeof(int16_t)) owner->stop();
   };

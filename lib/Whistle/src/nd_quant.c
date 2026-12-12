@@ -609,7 +609,7 @@ void nd_cq_q8_gemm(const nd_cact* c, const nd_tensor* t, const void* blob, const
     if (fabsf(cb[i]) > mx) mx = fabsf(cb[i]);
   sw = 127.0f / mx;
   for (i = 0; i < nl; i++) lv[i] = q8(cb[i] * sw);
-  buf = (uint8_t*)ND_QUANT_ALLOC(32 + 2 * in_pad + 1024 + 512);
+  buf = (uint8_t*)whistle_weight_scratch();
   g.wq[0] = (int8_t*)align16(buf);
   g.wq[1] = g.wq[0] + in_pad;
   tab2 = (uint32_t*)(void*)(g.wq[1] + in_pad);
@@ -655,7 +655,6 @@ void nd_cq_q8_gemm(const nd_cact* c, const nd_tensor* t, const void* blob, const
     }
     ND_QUANT_FREE(tb);
   }
-  ND_QUANT_FREE(buf);
 }
 
 static void gemm8(const nd_cact* c, const nd_tensor* t, const void* blob, const float* xh, uint32_t T, uint32_t r0,

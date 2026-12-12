@@ -28,12 +28,14 @@ bool NotesMicrophone::begin(uint32_t sampleRate) {
     config.pull_up_en = GPIO_PULLUP_DISABLE;
     config.pull_down_en = GPIO_PULLDOWN_DISABLE;
     config.intr_type = GPIO_INTR_DISABLE;
-    if (gpio_config(&config) != ESP_OK || gpio_set_level(GPIO_NUM_38, 1) != ESP_OK) {
+    // Deep sleep holds the microphone supply off until its GPIO pad is released.
+    if (gpio_config(&config) != ESP_OK || gpio_hold_dis(GPIO_NUM_38) != ESP_OK ||
+        gpio_set_level(GPIO_NUM_38, 1) != ESP_OK) {
       gpio_set_level(GPIO_NUM_38, 0);
       return false;
     }
   }
-  delay(10);  // onboard PDM microphone rail settling, as in the SDK driver
+  delay(20);  // Rail settling time from the reTerminal Sticky microphone example.
   if (revoked.load()) return false;
   i2s_chan_config_t config = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
   if (i2s_new_channel(&config, nullptr, &channel) != ESP_OK || revoked.load()) {
