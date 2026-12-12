@@ -18,7 +18,7 @@ class Dictation {
   const char* state() const;
   const char* text() const { return !busy() && !cancelled_.load() ? text_ : ""; }
   const char* error() const { return !busy() && !cancelled_.load() ? error_ : ""; }
-  // Last start() rejection reason (valid while not running; empty otherwise).
+  // Last synchronous start() refusal; persists once a start is accepted.
   const char* rejection() const { return rejection_; }
   static bool supported();
 

@@ -34,9 +34,11 @@ Hardware removal can still make on-card metadata uncertain; keep recovery files 
 reinsert/check the card rather than claiming power-loss atomicity.
 
 An independent model-reader/install lease prevents offline capture and installation
-from racing. It does not acquire the microphone or power rail; the shared checked
-microphone lease/quarantine and 64 KiB speech stack remain unchanged. Home, exit,
-error and shutdown cancel/drain the owned model worker. Busy work prevents sleep.
+from racing. It does not acquire the microphone or power rail. The checked
+microphone lease/quarantine is unchanged. In candidate 2.0.12 the 64 KiB speech
+worker stack moves to PSRAM; the 12 KiB model-download stack and task TCBs still
+use internal RAM. Home, exit, error and shutdown cancel/drain the owned model
+worker. Busy work prevents sleep.
 No automatic recording follows ready, and no audio upload/cloud fallback is added.
 
 Qualification: test/whistle/run.py registers model_download.py in normal and ASan

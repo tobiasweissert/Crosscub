@@ -35,6 +35,8 @@ int main() {
   d.cancel();
   vTaskDelay(0);
   assert(!d.busy());
+  // WithCaps creation must be paired with WithCaps deletion, not plain vTaskDelete.
+  assert(withCapsDeletes >= 1);
   assert(micBegins == 0);
   assert(!*d.text());
   missing = true;

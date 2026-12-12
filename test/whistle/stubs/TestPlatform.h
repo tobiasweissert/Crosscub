@@ -19,6 +19,8 @@ inline void (*queued)(void*) = nullptr;
 inline void* queuedArg = nullptr;
 inline unsigned long millis() { return clockMs; }
 inline void vTaskDelete(void*) {}
+inline unsigned withCapsDeletes = 0;
+inline void vTaskDeleteWithCaps(void*) { ++withCapsDeletes; }
 inline void vTaskDelay(unsigned n) {
   clockMs += n;
   if (queued) {

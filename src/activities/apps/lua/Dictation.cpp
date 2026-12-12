@@ -48,7 +48,7 @@ constexpr const char* modelPath = "/.crosscub/models/whistle_d4.cact";
 bool Dictation::supported() { return true; }
 bool Dictation::start(int language) {
   if (busy()) {
-    std::strcpy(rejection_, "Previous dictation is still finishing. Wait a moment, then retry.");
+    std::strcpy(rejection_, "Previous dictation still finishing. Retry.");
     return false;
   }
   if (language != 0 && language != 1) {
@@ -56,12 +56,12 @@ bool Dictation::start(int language) {
     return false;
   }
   if (!whistleModel::acquire()) {
-    std::strcpy(rejection_, "Whistle model is busy. Wait for the download, then retry.");
+    std::strcpy(rejection_, "Whistle model busy. Wait for the download.");
     return false;
   }
   if (!notes::microphone::acquire()) {
     whistleModel::release();
-    std::strcpy(rejection_, "Microphone busy or quarantined. Wait, or restart the device.");
+    std::strcpy(rejection_, "Microphone quarantined. Restart the device.");
     return false;
   }
   language_ = language;
@@ -72,8 +72,9 @@ bool Dictation::start(int language) {
   phase_.store(1);
   deadline_ = millis() + 120000;
   // Nested Xtensa engine frames exceed 24 KiB. The 64 KiB stack is allocated
-  // from PSRAM: a single 64 KiB internal-RAM block was the main "insufficient
-  // memory" start rejection after Wi-Fi plus model download.
+  // from PSRAM because a single 64 KiB internal-RAM block may be unavailable
+  // after Wi-Fi plus model download (suspected fragmentation, unproven on
+  // device). WithCaps creation requires vTaskDeleteWithCaps at worker exit.
   if (xTaskCreateWithCaps(worker, "whistle", 65536, this, 1, nullptr,
                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
     std::strcpy(error_, "Not enough memory for speech worker.");
@@ -118,7 +119,7 @@ void Dictation::worker(void* ptr) {
   self->run();
   whistleModel::release();
   self->done_.store(true, std::memory_order_release);
-  vTaskDelete(nullptr);
+  vTaskDeleteWithCaps(nullptr);
 }
 void Dictation::run() {
   HalFile file;
@@ -157,7 +158,13 @@ void Dictation::run() {
       hex[2 * i + 1] = digits[digest[i] & 15];
     }
     hex[64] = 0;
-    if (hashStatus || std::strcmp(hex, WHISTLE_MODEL_SHA256)) {
+    if (hashStatus) {
+      failure = static_cast<int32_t>(millis() - deadline_) >= 0
+                    ? "Whistle model read timed out. Retry."
+                    : "Whistle model read failed. Retry.";
+      break;
+    }
+    if (std::strcmp(hex, WHISTLE_MODEL_SHA256)) {
       failure = "Corrupt/unsupported Whistle SD model.";
       break;
     }

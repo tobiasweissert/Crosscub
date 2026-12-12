@@ -95,10 +95,14 @@ or acceptance-triggered language retry is used. Only en/de selection is exposed.
 Engine buffers are tracked and capped at **6,000,000 bytes**, with a separate
 fixed-size control context; all of these allocations use PSRAM on ESP32. Failed
 allocation unwinds the C-only computation and frees every tracked buffer. The
-caller additionally reserves up to 256 KB
-PCM-as-float memory, a 64 KB internal-RAM worker stack, and the firmware's existing allocations.
-The larger stack accommodates nested Xtensa engine frames that exceed 24 KB;
-actual device stack high-water and internal heap headroom still need qualification.
+caller additionally reserves up to 256 KB of
+PCM-as-float memory and a 64 KiB PSRAM worker stack (candidate 2.0.12, created with
+`xTaskCreateWithCaps` and paired with `vTaskDeleteWithCaps`). The larger stack
+accommodates nested Xtensa engine frames that exceed 24 KB. The task TCB, I2S/DMA
+and other firmware allocations still require internal memory. The 174,080-byte
+cache is inside the tracked cap; context, audio and task resources are outside
+it. Actual device stack high-water, PSRAM headroom and largest internal free
+block remain unqualified.
 This is not a guarantee of free PSRAM on a running device; allocation failure is
 visible and non-destructive. Quantized computation is serial; native task yields
 keep normal UI scheduling alive. The 120-second whole-operation deadline and
@@ -106,8 +110,9 @@ cancellation checks occur at SD chunks/tensor accesses/allocations. A running
 kernel or HAL read must return to reach a check; physical worst-case latency is
 not qualified. The SD driver retains its own hardware timeout behavior.
 
-The worker owns microphone `begin(16000)`, bounded mono int16 reads and `end()`;
-it reuses the pinned FreeInk microphone HAL without pin/calibration changes.
+The worker owns the checked NotesMicrophone `begin(16000)`, bounded mono int16
+reads and `close()` path, using the Sticky SDK's PDM pins and power polarity.
+Failed checked teardown quarantines shared microphone admission until reboot.
 Capture ends independently of Lua updates, including while a child UI covers
 Notes. Back/DISCARD, Home, activity exit/destruction and prepare-for-sleep cancel
 and drain owned work before releasing storage. Active work prevents auto sleep;
