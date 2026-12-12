@@ -31,6 +31,21 @@ hit('clear');hit('confirm');assert(clears==1 and stored==nil)
 hit('edit');K.touch(12,302);K.button('back');K.draw('',F);assert(writes==1 and not closed)
 fail=true;hit('edit');K.touch(12,302);K.touch(62,302);hit('confirm')
 assert(writes==2 and stored==nil and not closed);hit('cancel')
+local state,cancels,saves='waiting',0,0
+smudge.notes_phone_start=function()state='waiting';return true end
+smudge.notes_phone_poll=function()return state end
+smudge.notes_phone_cancel=function()cancels=cancels+1 end
+smudge.notes_phone_save=function()saves=saves+1;return true end
+local pageQr
+smudge.notes_phone_draw=function(page,x,y,side)
+ local w,h=smudge.get_bounds()
+ assert(x>=0 and y>=0 and side>=160 and x+side<=w and y+side<=h)
+ pageQr=page
+end
+hit('phone');assert(pageQr=='openai');hit('join');assert(pageQr=='wifi');hit('next');assert(pageQr=='page')
+state='received';K.update();hit('cancel');assert(cancels==1 and saves==0)
+hit('phone');hit('join');state='expired';K.update();assert(K.status:find('expired') and saves==0)
+hit('phone');hit('join');state='received';K.update();hit('confirm');assert(saves==1 and K.status=='Key saved')
 hit('back');assert(closed and snapshots>0)
 -- Actual app options route is usable before any key is configured.
 local app=dofile('sticky_enhanced.lua');on_init();on_button('confirm',true);on_button('back',true);on_draw()

@@ -26,6 +26,7 @@
 #include "Logging.h"
 #include "LuaKeyboardPaint.h"
 #include "LuaNotesDictation.h"
+#include "NotesPhoneSetup.h"
 #include "LuaRuntime.h"
 #include "LuaTextEntryBinding.h"
 #include "LuaWhistleModel.h"
@@ -286,6 +287,9 @@ bool LuaRunner::setBrowserLaunch(const airdrop::browser::LaunchHandle& launch, u
 }
 
 void LuaRunner::shutdown() {
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+  phoneSetup_.reset();
+#endif
   if (wifiConnection_) wifiConnection_->cancel();
   if (textEntry_) textEntry_->invalidate();
   if (launchBinding_.launch) {
@@ -315,6 +319,9 @@ void LuaRunner::shutdown() {
 }
 
 void LuaRunner::setError(const char* msg) {
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+  phoneSetup_.reset();
+#endif
   if (wifiConnection_) wifiConnection_->cancel();
   dictation_.cancel();
   modelDownload_.cancel();
@@ -550,6 +557,9 @@ void LuaRunner::onSwipe(const char* dir) {
 }
 
 void LuaRunner::onExit() {
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+  phoneSetup_.reset();
+#endif
   if (wifiConnection_) wifiConnection_->cancel();
   dictation_.cancel();
   modelDownload_.cancel();
@@ -669,6 +679,48 @@ void LuaRunner::registerSmudgeApi() {
 
   keyboard::registerPaint(L, renderer_);
   if (appId_ == "cp-notes") {
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+    lua_pushcfunction(L, [](lua_State* L) {
+      auto& session = s_activeRunner->phoneSetup_;
+      session = makeUniqueNoThrow<NotesPhoneSetup>();
+      const bool ok = session && session->start();
+      if (!ok) session.reset();
+      lua_pushboolean(L, ok);
+      return 1;
+    });
+    lua_setfield(L, -2, "notes_phone_start");
+    lua_pushcfunction(L, [](lua_State* L) {
+      auto& session = s_activeRunner->phoneSetup_;
+      lua_pushstring(L, session ? session->poll() : "expired");
+      return 1;
+    });
+    lua_setfield(L, -2, "notes_phone_poll");
+    lua_pushcfunction(L, [](lua_State* L) {
+      auto& session = s_activeRunner->phoneSetup_;
+      lua_pushboolean(L, session && session->save());
+      return 1;
+    });
+    lua_setfield(L, -2, "notes_phone_save");
+    lua_pushcfunction(L, [](lua_State*) {
+      s_activeRunner->phoneSetup_.reset();
+      return 0;
+    });
+    lua_setfield(L, -2, "notes_phone_cancel");
+    lua_pushcfunction(L, [](lua_State* L) {
+      auto& runner = *s_activeRunner;
+      const char* step = luaL_checkstring(L, 1);
+      const int x = luaL_checkinteger(L, 2);
+      const int y = luaL_checkinteger(L, 3);
+      const int side = luaL_checkinteger(L, 4);
+      if (strcmp(step, "openai") == 0) {
+        QrUtils::drawQrCode(runner.renderer_, Rect{x, y, side, side}, "https://platform.openai.com/api-keys");
+      } else if (runner.phoneSetup_) {
+        runner.phoneSetup_->draw(runner.renderer_, strcmp(step, "page") == 0, x, y, side);
+      }
+      return 0;
+    });
+    lua_setfield(L, -2, "notes_phone_draw");
+#endif
     registerWhistleModel(L, modelDownload_);
     registerNotesDictation(L, liveDictation_);
     lua_pushcfunction(L, [](lua_State* L) {

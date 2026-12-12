@@ -449,6 +449,7 @@ function on_swipe(dir)
 end
 function on_update()
  if closed then return end
+ if keySettings then keySettings.update();return end
  if editor then editor.update()end
  if entry then
   local state,text=smudge.text_entry_poll(entry)

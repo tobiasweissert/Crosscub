@@ -1,3 +1,9 @@
+## [2.0.15] - 2026-12-12
+
+### Added
+
+- Notes can pair with a phone using QR codes to paste an OpenAI API key and confirm replacement on the Sticky.
+
 ## [2.0.14] - 2026-12-12
 
 ### Added

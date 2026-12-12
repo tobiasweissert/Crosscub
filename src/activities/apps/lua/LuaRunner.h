@@ -99,6 +99,9 @@ class LuaRunner {
   std::string saveDir_;
 
   NotesDictation liveDictation_;
+#if defined(ARDUINO_ARCH_ESP32) && !defined(SIMULATOR)
+  std::unique_ptr<class NotesPhoneSetup> phoneSetup_;
+#endif
   http::Session http_{http::platformExecutor()};
   Dictation dictation_;
   WhistleModelDownload modelDownload_;
