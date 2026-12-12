@@ -57,7 +57,7 @@ local function newnote()
  notice='Library full: all 8 cards are reserved.';redraw()
 end
 local createSave
-local function method()
+local function method(offlineLanguage)
  if choice==3 then abandon();return end
  if choice==2 then screen='voice_language';choice=1
  elseif smudge.keyboard_snapshot then
@@ -66,7 +66,7 @@ local function method()
    draft=value;draftPainted=true;createSave()
    if creating then return false end
    editor=nil;return true
-  end,N.validate,{new=true,close=function()editor=nil;abandon()end});screen='edit'
+  end,N.validate,{offlineLanguage=offlineLanguage,new=true,close=function()editor=nil;abandon()end});screen='edit'
  elseif smudge.text_entry_request then
   entry=smudge.text_entry_request('New note','',3072,'text')
   if entry then screen='keyboard' else notice='Keyboard busy. Try again.' end
@@ -92,7 +92,7 @@ local options={'Resume','Clear checked lines','Convert to checklist','Convert to
 local function change(new)
  summaries[index]=nil;pageAnchor=0;viewPage=1;S.last=nil;offset=0;doc=new;lines=nil;collectgarbage('collect');lines=N.parse(doc,true);selected=math.min(selected,#lines);redraw()
 end
-local function operate()
+local function operate(offlineLanguage)
  if not loaded then screen='library';redraw();return end
  if choice==1 then screen='note'
  elseif choice==2 or choice==5 then pending=choice==2 and 'clear' or 'import';screen='confirm';choice=1
@@ -108,7 +108,7 @@ local function operate()
    editor=dofile('dictation_editor.lua')(doc,function(value)
     if not S.save(value) then return false end
     change(value);S.last=value;editor=nil;screen='note';return true
-   end,N.validate,{new=S.last~=doc,close=function()editor=nil;screen='note';redraw()end});screen='edit'
+   end,N.validate,{offlineLanguage=offlineLanguage,new=S.last~=doc,close=function()editor=nil;screen='note';redraw()end});screen='edit'
   else notice='Editing requires updated Sticky firmware' end
  elseif choice==10 then D.cancel();screen='voice_language';choice=1
  elseif save() then loaded=false;screen='library';choice=index end
@@ -303,7 +303,7 @@ function on_draw()
   button('KEEP IT',F.box(16,footer.y,(w-44)//2,52),'confirm',1)
   button(pending=='clear' and 'CLEAR DONE' or 'IMPORT',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'confirm',2,true)
  elseif screen=='help' then
-  local prose='NEW NOTE creates a card with the keyboard or optional Whistle offline dictation. Keyboard drafts use Save; Back warns before discarding edits. Offline dictation is reviewed before SAVE NEW NOTE or DISCARD. Only absent cards among 1-8 are reused. Copy note1.md through note8.md into this app folder. Each card accepts 3072 bytes and 97 lines. Use - [ ] task or - [x] task for checkboxes. Touch a row to toggle it. Up and Down choose a line; Left and Right scroll long text. Swipe to turn pages. OPTIONS imports a file, converts a card, or clears checked lines with confirmation. Imports stay unchanged; journals hold your edits. Phone editing and sleep notes require host support.'
+  local prose='NEW NOTE creates a card with the keyboard or optional Whistle offline dictation. Keyboard drafts use Save; Back warns before discarding edits. On streaming firmware, select a language to dictate into the editor. Stop finishes pending speech. Save keeps the edited note. Only absent cards among 1-8 are reused. Copy note1.md through note8.md into this app folder. Each card accepts 3072 bytes and 97 lines. Use - [ ] task or - [x] task for checkboxes. Touch a row to toggle it. Up and Down choose a line; Left and Right scroll long text. Swipe to turn pages. OPTIONS imports a file, converts a card, or clears checked lines with confirmation. Imports stay unchanged; journals hold your edits. Phone editing and sleep notes require host support.'
   local text=wrap(prose,w-32,10);for i,line in ipairs(text) do if 119+(i-1)*26<h-110 then F.text(line,16,119+(i-1)*26,10) end end
   button('BACK',footer,'back')
  end
@@ -362,6 +362,10 @@ function on_button(btn,pressed)
   elseif btn=='confirm' then
    if choice==4 then setupModel();return
    elseif choice==3 then screen=creating and 'create' or 'note'
+   elseif smudge.dictation_streaming and smudge.keyboard_snapshot then
+    local language=choice==1 and 'en' or 'de'
+    if creating then choice=1;method(language) else choice=8;operate(language) end
+    editor.start()
    elseif D.start(choice==1 and 'en' or 'de') then screen='voice';voicePage=1;notice=''
    else notice=D.error;screen=creating and 'create' or 'note';choice=1 end
   end

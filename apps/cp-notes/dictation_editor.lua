@@ -106,25 +106,47 @@ return function(value,save,validate,settings)
  end
  function E.start()
   if E.busy or settings.secret then return end
-  E.leaving=false;E.leavingPainted=false
-  if not smudge.notes_dictation_start then E.status='Dictation needs updated firmware';redraw();return end
+  E.leaving=false;E.leavingPainted=false;E.stopping=false
+  if not settings.offlineLanguage and not smudge.notes_dictation_start then E.status='Dictation needs updated firmware';redraw();return end
   -- Dictation inserts at the caret; it never implicitly deletes a selection.
   E.selection=nil
-  if smudge.notes_dictation_start() then
+  local ok,err
+  if settings.offlineLanguage then ok,err=smudge.dictation_start(settings.offlineLanguage,true)
+  else ok=smudge.notes_dictation_start() end
+  if ok then
    liveHistory=snapshot()
-   E.busy=true;E.active=true;E.status='Connecting';received='';anchor=E.cursor;liveEnd=E.cursor;manual=false;detached=false
+   E.busy=true;E.active=true;E.status=settings.offlineLanguage and 'Loading model' or 'Connecting';received='';anchor=E.cursor;liveEnd=E.cursor;manual=false;detached=false
+  elseif settings.offlineLanguage then E.status=err or "Offline speech unavailable"
   else local _,status=smudge.notes_dictation_poll();E.status=status end
   redraw()
  end
- function E.stop()if smudge.notes_dictation_stop then smudge.notes_dictation_stop()end;E.status='Finishing';redraw()end
+ function E.stop()E.stopping=true;if settings.offlineLanguage then smudge.dictation_stop() elseif smudge.notes_dictation_stop then smudge.notes_dictation_stop()end;E.status='Finishing';redraw()end
  function E.cancel()
-  if not settings.secret and smudge.notes_dictation_cancel then smudge.notes_dictation_cancel()end
+  if settings.offlineLanguage then smudge.dictation_cancel() elseif not settings.secret and smudge.notes_dictation_cancel then smudge.notes_dictation_cancel()end
   E.busy=false;E.active=false;liveHistory=nil;E.leaving=false;E.leavingPainted=false
   if settings.secret then E.value='';E.cursor=1;E.selection=nil end
  end
  function E.update()
   if not E.active then return end
-  local text,status,busy=smudge.notes_dictation_poll()
+  local text,status,busy
+  if settings.offlineLanguage then
+   local state,_,err,chunk,missed=smudge.dictation_poll()
+   busy=state=='loading' or state=='recording' or state=='transcribing'
+   status=state=='error' and err or state=='loading' and 'Loading model' or busy and
+    (E.stopping and 'Finishing' or 'Listening') or 'Stopped'
+   if missed and state~='error' then status=status..'; some audio missed' end
+   local changed=status~=E.status or busy~=E.busy
+   E.status=status;E.busy=busy;E.active=busy
+   if chunk and chunk~='' then
+    local prefix=E.value:sub(1,liveEnd-1)
+    local space=prefix~='' and not prefix:match('%s$') and not chunk:match('^[%s%p]')
+    replace(liveEnd,liveEnd,(space and ' ' or '')..chunk,false)
+    changed=true
+   end
+   if changed then redraw() end
+   return
+  end
+  text,status,busy=smudge.notes_dictation_poll()
   if status=='Cancelled' then E.active=false;E.busy=false;E.status='Stopped; text kept';redraw();return end
   local changed=text~=received or status~=E.status or busy~=E.busy
   E.status=status;E.busy=busy
@@ -205,7 +227,7 @@ return function(value,save,validate,settings)
    local _,line=before:gsub('\n','');local tail=before:match('[^\n]*$') or ''
    local col=1;for i=1,#tail do if tail:byte(i)<128 or tail:byte(i)>=192 then col=col+1 end end
    E.positionLabel='Line '..(line+1)..', col '..col
-   E.modeLabel=E.busy and (E.status=='Listening' and 'Listening' or E.status=='Connecting' and 'Connecting' or 'Finishing') or E.selection and 'Selecting' or E.cursorMode and 'Moving' or 'Typing'
+   E.modeLabel=E.busy and settings.offlineLanguage and (E.stopping and 'Finishing' or E.status=='Loading model' and 'Loading' or 'Listening') or E.busy and (E.status=='Listening' and 'Listening' or E.status=='Connecting' and 'Connecting' or 'Finishing') or E.selection and 'Selecting' or E.cursorMode and 'Moving' or 'Typing'
    smudge.rect(0,bottom,w,1,true,true)
    F.text(E.positionLabel,16,bottom+16,10)
    F.center(E.modeLabel,F.box(w//2-30,bottom,w//2-90,44),10)
