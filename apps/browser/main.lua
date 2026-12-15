@@ -22,6 +22,7 @@ local pendingDelete
 -- A paint lease contains only visible image references, never article copies.
 -- Attempts (including failures) consume the four-image document allowance.
 local autoImages=true
+local directImages=false
 local visibleImages
 local autoBudget={}
 local function autoDocument()
@@ -55,13 +56,28 @@ local function scheduleImages()
    redraw();return
   end
  end
+ -- Only a fresh navigation owns a Direct allowance; cached pages never fetch.
+ if S.transport=='Direct' and directImages and S.doc.directBudget then
+  local budget=S.doc.directBudget
+  if budget.count>=3 or budget.bytes>=262144 then return end
+  for _,slot in ipairs(lease.images)do
+   local image=slot.image;local url=URL.wire(image.url)
+   if url and not image.file and not image.error and not budget.seen[url] and url:match('^https://([^/]+)')==budget.host then
+    budget.seen[url]=true;budget.count=budget.count+1
+    image.error='Loading image'
+    pending={url=url,kind='image',image=image,generation=S.generation,automatic=true,budget=budget,width=lease.width,height=slot.height}
+    redraw();return
+   end
+  end
+  return
+ end
  if not autoImages or S.transport~='Assisted'then return end
  local budget=autoDocument()
  if not budget.doc or budget.count>=4 or budget.bytes+16384>49152 then return end
  for _,slot in ipairs(lease.images)do
   local image=slot.image
   -- Canonical Assisted filters explicit tiny publisher hints before emitting
-  -- its 1 sentinel for unknown metadata. Direct transport remains manual.
+  -- its 1 sentinel for unknown metadata. Direct uses its own opt-in above.
   if image.asset and not image.file and not image.error and not budget.assets[image.asset]and (not image.width or image.width==1 or image.width>24)and (not image.height or image.height==1 or image.height>24)then
    budget.assets[image.asset]=true;budget.count=budget.count+1
    image.error='Loading PNG automatically'
@@ -296,6 +312,7 @@ local function finish(body,job,css,candidate,event,discovery)
   if newHistory then S.history,S.cursor=newHistory,newCursor else S.cursor=job.index end
   local current=S.history[S.cursor];if current then current.entry=entry end
   S.reader=job.reader;S.font=job.font or S.font
+  doc.directBudget={host=job.url:match('^https://([^/]+)'),count=0,bytes=0,seen={}}
   S.doc,S.url,S.entry=doc,url,entry;S.page,S.anchors=page,anchors;U.focus=1
   installPage(prepared,next,done)
   S.status=status
@@ -425,7 +442,7 @@ receive7=function(e,job)
  end
 end
 function on_init()
- autoImages=true;visibleImages=nil;autoBudget={}
+ autoImages=true;directImages=false;visibleImages=nil;autoBudget={}
  startupComplete=false;launchChecked=false
  closed=false;active=nil;pending=nil;staged=nil;screen=nil;zoom=nil;menuPage=1
  S={transport=B.configured()and 'Assisted'or 'Direct',status=B.available()and 'Public Assisted • shared capacity; not private storage'or 'Direct HTTPS • Assisted needs firmware update',page=1,anchors={{b=1,s=1,p=1}},reader=true,font=0,history={},cursor=0,generation=0}
@@ -564,7 +581,10 @@ receive=function(e)
   if e.handle and supported then
    local stored,err
    repeat stored,err=smudge.http_store_step(e.handle,name);if stored==false then W.check()end until stored~=false
-   if stored then image.file=path;image.error=nil else image.error=err or 'SD image store failed'end
+   if stored then
+    image.file=path;image.error=nil
+    if job.automatic then imageRequest={image=image,key=job.width..':'..job.height,width=job.width,height=job.height,automatic=true}end
+   else image.error=err or 'SD image store failed'end
   else image.error='Only valid JPEG/PNG resources are supported'end
   release(e.handle);S.status=image.file and 'Image downloaded • tap to enlarge'or image.error
  elseif job.kind=='css'then
@@ -592,7 +612,12 @@ function on_http(e)
  -- the budget on that job: a stale generation cannot debit a replacement doc.
  -- 48KiB is a soft admission budget, not a transport cap. With 16KiB reserved
  -- and the existing native 64KiB/body limit, one final body can reach 96KiB.
- if active.automatic and active.endpoint=='image'then
+ if active.automatic and active.kind=='image'then
+  -- Direct has a native 768 KiB body cap. Stop admitting after 256 KiB,
+  -- including failures; this is not a limit on the last transfer itself.
+  local size=e.size
+  active.budget.bytes=active.budget.bytes+((math.type(size)=='integer'and size>0 and size<=786432)and size or 262144)
+ elseif active.automatic and active.endpoint=='image'then
   active.imageSizeKnown=math.type(e.size)=='integer'and e.size>=0 and e.size<=65536
   if active.imageSizeKnown then active.budget.bytes=active.budget.bytes+e.size
   else active.budget.bytes=49152 end -- Unknown/invalid sizes fail closed, no int32 overflow.
@@ -613,6 +638,7 @@ local function imageAction(image)
   if image.error or not image.decoded or not next(image.decoded)then image.error=nil;redraw();return end
   zoom=zoom==image and nil or image;screen=nil;return
  end
+ if S.transport~='Direct'then S.status='Select Direct to fetch this image';return end
  cancel();image.error='Loading image';pending={url=image.url,kind='image',image=image,slot=1,generation=S.generation};S.status='Image queued • direct HTTPS';redraw()
 end
 local function formAction(f)
@@ -707,6 +733,7 @@ local function listActions()
  end
  local modes={{'Mode: '..(S.transport or 'Direct'),function()screen='modes';menuPage=1 end},{'Retry last navigation',function()if lastRetry then open(lastRetry.target,lastRetry.mode,lastRetry.index)elseif S.url then open(S.url)end end},{'Save offline (all chunks)',function()if S.doc and S.doc.srp then cancel();saveAll={doc=S.doc.srp.doc,next=0};saveNext7()else S.status='Direct pages are saved after loading'end;screen=nil end}}
  if screen=='modes'then return {{'Assisted'..(B.configured()and ''or ' • unavailable'),function()if B.configured()then cancel();S.transport='Assisted';S.status='Public Assisted • shared capacity; not private storage';screen=nil else S.status='Update firmware for public Assisted mode'end end},{'Direct',function()cancel();S.transport='Direct';cancelRid=nil;S.status='Direct HTTPS';screen=nil end},{'Offline',function()cancel();S.transport='Offline';cancelRid=nil;S.status='Offline • saved coverage only';screen=nil end}}end
+ local automatic=S.transport=='Direct' and directImages or S.transport=='Assisted' and autoImages
  local rows={{'Document details',function()screen='details';menuPage=1 end},{'Address / search',address},{'Back website',function()history(-1)end},{'Forward website',function()history(1)end},
  {'Live news feeds',function()screen='news';menuPage=1 end},{'Bookmarks',function()screen='bookmarks';menuPage=1 end},
  {'Bookmark this page',saveBookmark},{'Offline pages',function()screen='offline';menuPage=1 end},{'History',function()screen='history';menuPage=1 end},
@@ -714,7 +741,12 @@ local function listActions()
  {'Text size: '..(S.font+1),function()retainView();local anchor=S.anchors[S.page];S.font=(S.font+1)%3;reset(anchor);S.reflowTarget=anchor;screen=nil end},
  {'Start of document',function()if S.doc and S.doc.srp then chunk7(0)else retainView();reset()end;screen=nil end},{'Find on page',find},{'Refresh page',function()if S.url then open(S.url)end end},
  {'Cancel loading',function()cancel();S.status='Cancelled • page kept';screen=nil end},
- {'Images: '..(autoImages and 'Automatic'or 'Tap-to-load'),function()autoImages=not autoImages;cancel();S.status=autoImages and 'Automatic visible Assisted images • Direct stays tap-to-load'or 'Images tap-to-load';screen=nil end}}
+ {'Images: '..(automatic and 'Automatic'or 'Tap-to-load'),function()
+  cancel();screen=nil
+  if S.transport=='Offline'then S.status='Offline • saved images only';return end
+  if S.transport=='Direct'then directImages=not directImages else autoImages=not autoImages end
+  S.status=automatic and 'Images tap-to-load'or S.transport=='Direct'and 'Visible images • same-site requests only'or 'Automatic visible Assisted images'
+ end}}
  for _,row in ipairs(modes)do rows[#rows+1]=row end;return rows
 end
 prepareLayout=function(request)
@@ -798,8 +830,11 @@ function on_draw()
     local drawn=img.file and preparedImage(img,p+(w-2*p-iw)//2,yy,iw,row.height)
     if not drawn then
      smudge.rect(p,yy,w-2*p,row.height,false)
-     local state=preparingImage==img and 'Decoding image • Back cancels'or img.error or (img.asset and 'tap to load PNG'or 'tap to load JPEG/PNG')
-     U.wrap(img.alt..' • '..state,p+8,yy+8,w-2*p-16,math.max(1,math.min(3,(row.height-16)//smudge.line_height('ui10'))))
+     local state=preparingImage==img and 'Decoding image'or img.error or (img.file and 'Preparing image'or S.transport=='Offline'and 'Not saved offline'or 'Tap to load image')
+     local center=yy+row.height//2
+     local label=img.alt~=''and img.alt or 'Image'
+     U.text(w//2,center-smudge.line_height('ui10')-2,U.fit(L.displayText(label,'ui10'),w-2*p-20,'ui10'),'ui10',false,'center')
+     U.text(w//2,center+2,U.fit(state,w-2*p-20,'small'),'small',false,'center')
     end
     U.hit(p,yy,w-2*p,row.height,function()imageAction(img)end,'Image');U.buttons[#U.buttons].immediate=true
    elseif row.form then U.button('GET search form',p,yy,w-2*p,44,function()formAction(row.form)end)

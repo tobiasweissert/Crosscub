@@ -3,7 +3,10 @@ local L={}
 -- Display only: keep source runs and semantic UTF-8 offsets untouched. The
 -- built-in Lexend faces suppress U+202F; ui12 has a real narrow-space glyph.
 function L.displayText(text,font)
- if font=='lexend14'or font=='lexend16'then return (text:gsub('\226\128\175',' '))end
+ if not text:find('\226',1,true)then return text end
+ -- These symbols have zero advance in the bundled reader fonts.
+ text=text:gsub('™','(TM)'):gsub('≡','===')
+ if font=='lexend14'or font=='lexend16'then return (text:gsub('\226\128\175',' '):gsub('→','->'))end
  return text
 end
 local sentinel={}
@@ -46,6 +49,11 @@ function L.page(doc,anchor,width,height,delta)
   if b.image or b.form then
    if not flush()then break end
    local h=b.image and math.min(180,math.max(88,height//2))or 48
+   -- Reserve wide banners at their hinted ratio before download; never reflow on decode.
+   local img=b.image
+   if img and img.url and img.width and img.height and img.width<=16384 and img.height<=16384 and img.width>0 and img.height>0 then
+    h=math.min(h,math.max(88,math.ceil(width*(img.height/img.width))))
+   end
    if y+h>height and #rows>0 then break end
    rows[#rows+1]={y=y,height=h,image=b.image,form=b.form,block=b};y=y+h+8;a.b=a.b+1;a.s=1;a.p=1
   else
