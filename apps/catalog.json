@@ -1787,7 +1787,7 @@
     {
       "id": "browser",
       "name": "Browser",
-      "version": "0.3.6",
+      "version": "0.3.8",
       "author": "CrossSmudge",
       "description": "Public keyless Assisted reader with shared capacity, Direct/Offline modes, checked saves, links and search forms. Assisted needs public-mode firmware.",
       "min_api": 6,

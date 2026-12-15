@@ -107,6 +107,29 @@ resources[997]=png;on_http{id=held.id,status=200,handle=997,size=#png,content_ty
 on_button('back',true);draw();cancelServer();menu('Mode:');click('Direct');menu('Address');edit('https://example.org/direct');on_update()
 assert(request.q.url=='https://example.org/direct');deliver('<article><p>Direct text first.</p><img src="/photo.png" alt="Direct image"></article>')
 for _=1,20 do on_draw();on_update()end;assert(not request,'Direct image fetched implicitly')
+-- Direct is opt-in, live documents only, with visible same-host requests.
+menu('Images: Tap-to-load');on_update();assert(request and request.q.resource=='image' and request.q.url=='https://example.org/photo.png',text)
+imageJob=nil;imageReply(png);assert(imageJob and not request and text:find('Direct text first.',1,true))
+menu('Refresh page');on_update();local page=assert(request);request=nil
+local html='<article><p>Readable first</p><img src="data:image/gif;base64,AAAA" data-src="/hero.jpg" alt="Hero"><img src="https://other.org/ad.png" alt="External"><p>'..string.rep('Reading. ',240)..'</p><img src="/later.png"></article>'
+resources[910]=html;on_http{id=page.id,status=200,handle=910,size=#html,hash=modules['cache.lua'].sum(html),url=page.q.url}
+for _=1,2000 do on_update()end;assert(not request);on_draw();assert(text:find('Readable first',1,true)and not request)
+on_update();assert(request and request.q.url=='https://example.org/hero.jpg',text)
+local heldDirect=request;on_swipe('up');draw();assert(not request and text:find('Page 2',1,true),text)
+resources[911]=png;on_http{id=heldDirect.id,status=200,handle=911,size=#png};assert(not resources[911])
+on_swipe('down');draw();assert(not request,'offscreen, cross-host or cancelled image requested')
+menu('Refresh page');on_update();deliver('<article><p>Storage test</p><img src="/store.png"></article>');assert(request)
+local store=smudge.http_store_step;local suspended=false;imageJob=nil
+smudge.http_store_step=function()suspended=true;return false end
+local q=request;request=nil;resources[912]=png;on_http{id=q.id,status=200,handle=912,size=#png}
+for _=1,200 do on_update();if suspended then break end end;assert(suspended)
+on_button('confirm',true);smudge.http_store_step=store;draw();assert(not resources[912] and not imageJob and not request)
+on_button('back',true);draw();menu('Refresh page');on_update()
+deliver('<article><p>Limits</p><img src="/one.png"><img src="/two.png"></article>')
+assert(request and request.q.url=='https://example.org/one.png');local failed=request;request=nil
+on_http{id=failed.id,status=503,size=262144};draw();assert(not request,'failed image escaped Direct allowance')
+menu('Images: Automatic');menu('Refresh page');on_update();deliver(html);assert(not request)
+menu('Mode:');click('Offline');click('Image');on_update();assert(not request,'offline image tap made a request')
 on_exit();assert(next(resources)==nil)
 -- Physical Menu must invalidate both fetch and decode before late success.
 local function savedPNGs()

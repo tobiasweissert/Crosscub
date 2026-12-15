@@ -1,8 +1,9 @@
 -- Streaming, quote-aware HTML/XML tokenizer. No DOM or token array retained.
 local T={}
-function T.scan(s,emit,styleRange)
+function T.scan(s,emit,styleRange,discovery)
  local at,count=1,0
  local function text(first,last)
+  if discovery then return end
   while first<=last do
    local finish=math.min(last,first+4095);local value=s:sub(first,finish)
    while #value>0 and not utf8.len(value)do finish=finish-1;value=s:sub(first,finish)end
@@ -33,8 +34,9 @@ function T.scan(s,emit,styleRange)
    if p>#s then break end
    local raw=s:sub(lt+1,math.min(p-1,lt+4096));local closing=raw:match('^%s*/')~=nil
    local name,finish=raw:match('^%s*/?%s*([%w:_-]+)()')
-   if name then
-    name=name:lower();local attrs={};local n=0;local i=finish
+   if name then name=name:lower()end
+   if name and (not discovery or not closing and (name=='script'or name=='style'or name=='base'or name=='link'or name=='meta'))then
+    local attrs={};local n=0;local i=finish
     if not closing then
      while i<=#raw do
       local _,last,key=raw:find('^%s*([%w:_-]+)',i);if not last then i=i+1 else

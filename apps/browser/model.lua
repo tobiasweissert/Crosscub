@@ -1,6 +1,12 @@
 local T,C,U=dofile('tokenizer.lua'),dofile('css.lua'),dofile('url.lua')
 local M={url=function(s)return U.resolve(nil,s)end}
-local entities={amp='&',lt='<',gt='>',quot='"',apos="'",nbsp=' ',mdash='—',ndash='–',hellip='…',lsquo='‘',rsquo='’',ldquo='“',rdquo='”',copy='©',bull='•'}
+local unsupportedImage={gif=true,svg=true,webp=true,avif=true}
+local function imageURL(base,ref)
+ if not ref or not ref:find('%S')then return end
+ local src=U.resolve(base,M.decode(ref))
+ if src and not unsupportedImage[src:match('^[^?#]+'):lower():match('%.(%w+)$')]then return src end
+end
+local entities={amp='&',lt='<',gt='>',quot='"',apos="'",nbsp=' ',mdash='—',ndash='–',hellip='…',lsquo='‘',rsquo='’',ldquo='“',rdquo='”',copy='©',bull='•',trade='™',equiv='≡',reg='®',middot='·',raquo='»',laquo='«',rarr='→',times='×'}
 function M.decode(s)
  return (s:gsub('&(#?[%w]+);',function(e)
   if entities[e]then return entities[e]end
@@ -75,6 +81,9 @@ function M.discover(raw,url)
    sheet=sheet+1
    if bytes<24576 then local css=name:sub(1,24576-bytes);result.styles[#result.styles+1]=css;result.styleOrders[#result.styles]=sheet;bytes=bytes+#css end
   end
+  if kind=='open'and name=='meta'and not result.charset then
+   result.charset=a.charset or ((a['http-equiv']or ''):lower()=='content-type'and (a.content or ''):lower():match('charset%s*=%s*([%w_-]+)'))
+  end
   if kind=='open'and name=='base'and a.href and not baseSet then base=U.resolve(base,M.decode(a.href))or base;baseSet=true end
   if kind=='open'and name=='link'and (a.rel or ''):lower()=='stylesheet'and a.href and #result.stylesheets<2 then
    local target=U.resolve(base,M.decode(a.href));if target then
@@ -82,14 +91,23 @@ function M.discover(raw,url)
     result.stylesheets[#result.stylesheets+1]=target
    end
   end
- end,function(range)if #result.layoutStyles<32 then range.sheet=sheet;result.layoutStyles[#result.layoutStyles+1]=range end end)
+ end,function(range)if #result.layoutStyles<32 then range.sheet=sheet;result.layoutStyles[#result.layoutStyles+1]=range end end,true)
  if not ok then return nil,err end
  result.base=base;return result
 end
 function M.parse(raw,url,options)
  options=options or {};url=U.resolve(nil,url or 'https://example.org/')
  local stream=type(raw)=='table'and type(raw.read)=='function'
- if not url or (type(raw)~='string'and not stream)or #raw==0 or #raw>1048576 or (stream and not raw:valid())or (not stream and (not utf8.len(raw)or raw:find('%z')))then return nil,'Invalid or oversized UTF-8 document'end
+ if not url or (type(raw)~='string'and not stream)or #raw==0 or #raw>1048576 then return nil,'Invalid or oversized UTF-8 document'end
+ if (stream and not raw:valid())or (not stream and (not utf8.len(raw)or raw:find('%z')))then
+  -- Bound the extra copy to one Source slice. Cache the original response bytes.
+  if #raw>24576 then return nil,'Invalid or oversized UTF-8 document'end
+  local bytes=raw:sub(1,#raw)
+  if bytes:find('%z')then return nil,'Invalid or oversized UTF-8 document'end
+  local plan=M.discover(bytes,url)
+  if not plan or (plan.charset or ''):lower()~='iso-8859-1'then return nil,'Invalid or oversized UTF-8 document'end
+  raw=bytes:gsub('[\128-\255]',function(c)return utf8.char(c:byte())end)
+ end
  if raw:sub(1,2048):lower():find('<rss[%s>]')or raw:sub(1,2048):lower():find('<feed[%s>]')then local ok,d,e=pcall(feed,raw,url);if not ok then return nil,tostring(d)end;return d,e end
  local discovery=options.discovery
  if not discovery or discovery.raw~=raw or discovery.url~=url then
@@ -121,7 +139,8 @@ function M.parse(raw,url,options)
  local function bindIds(b,s,p)
   for i,id in ipairs(pendingIds)do ids[id]={block=b,s=s,p=p};pendingIds[i]=nil end
  end
- local function boundary()active=nil end
+ local pendingCell
+ local function boundary()active=nil;pendingCell=nil end
  local function block(node,kind)
   if #d.blocks>=600 then error('block_limit')end
   local b={kind=kind or node.tag,spans={},id=node.attrs.id,style=node.style,preferred=node.preferred,rank=node.rank,clutter=node.clutter}
@@ -132,6 +151,10 @@ function M.parse(raw,url,options)
   text=M.decode(text)
   if node.style.pre then text=text:gsub('\t','    ')elseif text~='\n' then text=text:gsub('%s+',' ')end
   if text==''or (not active and not text:find('%S'))then return end
+  if pendingCell then
+   if not text:find('%S')then return end
+   local cell=pendingCell;pendingCell=nil;add(' | ',cell)
+  end
   if not active then block(node,node.kind or 'p')end
   if bytes+#text>65536 or spans>=2400 then d.truncated=true;return end
   local runs=active.spans;local last=runs[#runs]
@@ -185,10 +208,15 @@ function M.parse(raw,url,options)
   end
   if name=='br'then add('\n',node)end
   if name=='li'then add('• ',node)elseif name=='blockquote'then add('> ',node)
-  elseif name=='td'or name=='th'then add(' | ',node)end
+  elseif (name=='td'or name=='th')and active and not node.hidden and not node.style.hidden then pendingCell=node end
   if name=='img'and not node.hidden and not node.style.hidden then
-   boundary();local src=U.resolve(base,M.decode(a.src or a['data-src']or ''))
-   if src and #d.images<32 and (tonumber(a.width)or 100)>24 and (tonumber(a.height)or 100)>24 then
+   local src=imageURL(base,a['data-src'])or imageURL(base,a['data-original'])or imageURL(base,a.src)
+   if src and U.wire(src)==U.wire(url)then src=nil end
+   local visible=(tonumber(a.width)or 100)>24 and (tonumber(a.height)or 100)>24
+   if visible and not src and a.alt and a.alt:find('%S')then
+    gap(node);add(a.alt,node);if parent and not node.href then gap(parent)end
+   elseif visible and src and #d.images<32 then
+    boundary()
     local img={url=src,alt=prefix(M.decode(a.alt or 'Image'),200),width=tonumber(a.width),height=tonumber(a.height)}
     d.images[#d.images+1]=img;local b=block(node,'image');b.image=img;boundary()
    end

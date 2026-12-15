@@ -22,3 +22,17 @@ local withoutPlan=assert(M.parse(ordered,'https://example.org/',{css='.hidden{di
 assert(#withPlan.blocks==#withoutPlan.blocks and #withPlan.blocks==1 and withPlan.blocks[1].spans[1].text=='Final visible tail')
 assert(withPlan.stylesheets[1]=='https://example.org/base/theme.css'and withPlan.anchors.tail.b==withoutPlan.anchors.tail.b)
 print('PASS reused stylesheet/base plan preserves CSS visibility/order and final anchors')
+-- Direct: empty spacer cells must not generate separators or link targets.
+local lazy=assert(M.parse('<article><a href="/home"><img src="/logo.GIF" alt="Home"></a><img src=""/><img data-original="/hero.png" src="data:placeholder"><img src="/track.png" width="1"></article>'))
+assert(#lazy.images==1 and lazy.images[1].url=='https://example.org/hero.png' and lazy.links[1].label=='Home')
+local row=assert(M.parse('<table><tr><td></td><th>A</th><td> </td><td><a href="/b">B</a></td><td></td></tr></table>'))
+local cells={};for _,r in ipairs(row.blocks[1].spans)do cells[#cells+1]=r.text end
+assert(table.concat(cells)=='A | B' and row.links[1].label=='B',table.concat(cells))
+assert(M.decode('&trade; &equiv; &reg; &unknown;')=='™ ≡ ® &unknown;')
+local latin='<HEAD><META HTTP-EQUIV="content-type" CONTENT="text/html; charset=iso-8859-1"></HEAD><p>Caf'..string.char(233)..'</p>'
+local Source=dofile('source.lua')
+for _,raw in ipairs({latin,Source.new(#latin,function(o,n)return latin:sub(o+1,o+n)end)})do
+ assert(text(assert(M.parse(raw))):find('Café',1,true))
+end
+assert(not M.parse('<p>bad'..string.char(233)..'</p>') and not M.parse(latin..'\0'))
+assert(text(assert(M.parse('<style>p.x.y#foo{display:none}</style><p id="foo" class="x y">secret</p><p class="x">public</p>')))=='public')

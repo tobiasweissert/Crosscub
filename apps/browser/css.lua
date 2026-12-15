@@ -75,13 +75,18 @@ end
 -- unsupported namespaces, attributes, pseudo selectors or combinators.
 local function compound(part)
  local tag,at=part:match('^([%w_-]+)()');local specificity=tag and 1 or 0
+ local selector={tag=tag}
  if not at then at=part:sub(1,1)=='*'and 2 or 1 end
  while at<=#part do
   local marker,name,nextAt=part:sub(at):match('^([.#])([%w_-]+)()')
   if not name then return end
+  if marker=='#'then
+   if selector.id and selector.id~=name then selector.conflict=true end
+   selector.id=name
+  else selector[#selector+1]=' '..name..' 'end
   specificity=specificity+(marker=='#'and 100 or 10);at=at+nextAt-1
  end
- if #part>0 then return specificity end
+ if #part>0 then return specificity,selector end
 end
 function C.parse(s)
  local rules={};s=stripComments(s:sub(1,24576))
@@ -108,8 +113,8 @@ function C.parse(s)
    if #selector<=120 then
     local chain={};local specificity=0
     for part in selector:gmatch('%S+')do
-     local weight=compound(part);if not weight then chain={};break end
-     chain[#chain+1]=part;specificity=specificity+weight
+     local weight,parsed=compound(part);if not weight then chain={};break end
+     chain[#chain+1]=parsed;specificity=specificity+weight
     end
     if #chain>0 and #chain<=4 and #rules<128 then rules[#rules+1]={chain=chain,specificity=specificity,order=order,sheet=1,values=C.declarations(body)}end
    end
@@ -118,10 +123,11 @@ function C.parse(s)
  return rules
 end
 local function matches(node,part)
- local tag=part:match('^([%w_-]+)');if tag and node.tag~=tag then return false end
- for id in part:gmatch('#([%w_-]+)')do if node.attrs.id~=id then return false end end
- local classes=' '..(node.attrs.class or ''):gsub('%s+',' ')..' '
- for cls in part:gmatch('%.([%w_-]+)')do if not classes:find(' '..cls..' ',1,true)then return false end end
+ if part.tag and part.tag~=node.tag or part.conflict or part.id and part.id~=node.attrs.id then return false end
+ if #part==0 then return true end
+ if not node.attrs.class then return false end
+ if not node.classes then node.classes=' '..node.attrs.class:gsub('%s+',' ')..' 'end
+ for i=1,#part do if not node.classes:find(part[i],1,true)then return false end end
  return true
 end
 -- A separate, bounded display index preserves text box boundaries beyond the
@@ -225,11 +231,11 @@ function C.style(rules,stack,node)
   local chain=rule.chain
   if boundedMatch(node,chain[#chain])then
    local j=#chain-1
-   for n=#stack,1,-1 do if rules.exhausted then break end;if j>0 and boundedMatch(stack[n],chain[j])then j=j-1 end end
+   for n=#stack,1,-1 do if j==0 or rules.exhausted then break end;if boundedMatch(stack[n],chain[j])then j=j-1 end end
    if j==0 then apply(rule.values,rule.specificity,rule.sheet,rule.order)end
   end
  end
- apply(C.declarations(node.attrs.style or ''),1000,0,0)
+ if node.attrs.style then apply(C.declarations(node.attrs.style),1000,0,0)end
  -- Both bounded paths use the same cascade and original stylesheet positions.
  for _,key in ipairs{'display','margin-left','margin-right'}do
   local candidate=display(rules.layout,node,key)
