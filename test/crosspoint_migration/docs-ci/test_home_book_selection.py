@@ -34,7 +34,7 @@ class HomeBookSelection(unittest.TestCase):
         self.assertIn('void onSelectBook(const std::string& path);',
                       (ROOT / 'src/activities/Activity.h').read_text())
 
-    def probe(self, sanitized):
+    def test_production_selection_and_both_callers_asan_ubsan(self):
         compiler = shutil.which('g++')
         if compiler is None:
             self.skipTest('host g++ unavailable')
@@ -120,8 +120,7 @@ int main() {
             exe = Path(temp) / 'probe'
             cpp.write_text(harness)
             args = [compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', str(cpp), '-o', str(exe)]
-            if sanitized:
-                args += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie']
+            args += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie']
             host_lock = Path('/root/.hermes/cache/scratch/crosscub-review-probes.lock')
             lock_path = (host_lock if os.access(host_lock.parent, os.W_OK)
                          else Path(tempfile.gettempdir()) / 'crosscub-review-probes.lock')
@@ -130,16 +129,9 @@ int main() {
                 compiled = subprocess.run(args, capture_output=True, text=True, timeout=60)
                 self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
                 env = os.environ.copy()
-                if sanitized:
-                    env.update(ASAN_OPTIONS='detect_leaks=1:halt_on_error=1', UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1')
+                env.update(ASAN_OPTIONS='detect_leaks=1:halt_on_error=1', UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1')
                 run = subprocess.run([str(exe)], capture_output=True, text=True, env=env, timeout=20)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-
-    def test_production_selection_and_both_callers(self):
-        self.probe(False)
-
-    def test_production_selection_and_both_callers_asan_ubsan(self):
-        self.probe(True)
 
 
 if __name__ == '__main__':

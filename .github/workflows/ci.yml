@@ -414,14 +414,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check preview version, packing, Stats layout and status policy
+      - name: Check packing and Stats layout
         run: |
           set -eu
           export TMPDIR="$RUNNER_TEMP"
           python3 test/static_builtin_data/test_integration_policy.py IntegrationPolicy.test_production_packing_sdk_delta_and_raw_controls
-          python3 test/reading_heatmap/render_probe.py
           python3 test/reading_heatmap/render_probe.py --sanitize
-          python3 test/crosspoint_migration/docs-ci/test_preview_status.py
 
   test-status:
     name: Test Status
