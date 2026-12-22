@@ -25,8 +25,8 @@ class Policy(unittest.TestCase):
         self.assertIn('firmware.elf', text)
         self.assertIn('image-validation.json', text)
         self.assertIn('toolchain-manifest.json', text)
-        self.assertLess(text.index('name: Stage exact Sticky BIN ELF and provenance'),
-                        text.index('name: Check portable docs and workflow policy'))
+        self.assertLess(text.index('name: Check portable docs and workflow policy'),
+                        text.index('name: Build ${{ matrix.environment }} firmware'))
         self.assertNotIn('github.event.repository.private', text)
         self.assertNotIn('RECIPIENT_CERT', text)
         self.assertNotIn('seal_ci_artifacts.py', text)

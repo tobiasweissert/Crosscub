@@ -45,6 +45,7 @@ jobs:
           git diff --exit-code || (echo "Please run 'bin/clang-format-fix' to fix formatting issues" && exit 1)
 
   cppcheck:
+    needs: clang-format
     # The pinned analyzer requires PCRE1, absent from ubuntu-26.04.
     runs-on: ubuntu-24.04
     steps:
@@ -124,6 +125,7 @@ jobs:
     # Standard Sticky uses approved packing; the manual compatibility alias is equivalent.
     # Neither environment publishes or authorizes hardware execution.
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
+    needs: [clang-format, required-tests]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -210,6 +212,9 @@ jobs:
 
       - name: Test readable diagnostics and artifact boundary
         run: python3 -m unittest discover -s test/ota_release -p test_artifact_privacy.py -v
+
+      - name: Check portable docs and workflow policy
+        run: python3 -m unittest discover -s test/crosspoint_migration/docs-ci -v
 
       - name: Record approved source before build
         run: |
@@ -397,9 +402,6 @@ jobs:
           if not valid: raise SystemExit('BIN/ELF/toolchain qualification failed; preserve diagnostic artifact')
           PY
           test "$startup_capture_status" -eq 0
-
-      - name: Check portable docs and workflow policy
-        run: python3 -m unittest discover -s test/crosspoint_migration/docs-ci -v
 
       - name: Extract firmware stats
         run: |
