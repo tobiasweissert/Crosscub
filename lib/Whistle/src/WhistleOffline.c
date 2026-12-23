@@ -153,8 +153,9 @@ static void validate(void* metadata) {
   }
   if ((crc ^ ~0u) != 0x38cd5889u) fail(WHISTLE_MODEL);
 }
-int whistle_offline_session(WhistleRead read_at, WhistleCancel cancelled, void* ctx, const float* audio, size_t n, int lang,
-                    char* text, size_t cap, WhistleMetrics* metrics, const WhistleModelDirectory* verified_directory) {
+int whistle_offline_session(WhistleRead read_at, WhistleCancel cancelled, void* ctx, const float* audio, size_t n,
+                            int lang, char* text, size_t cap, WhistleMetrics* metrics,
+                            const WhistleModelDirectory* verified_directory) {
   if (text && cap) text[0] = 0;
   if (!read_at || !audio || !text || cap < 3073 || n < 4000 || n > 64000 || lang < 0 || lang > 1) return WHISTLE_AUDIO;
   for (size_t i = 0; i < n; i++)

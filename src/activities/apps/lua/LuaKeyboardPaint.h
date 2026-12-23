@@ -160,8 +160,8 @@ inline int snapshot(lua_State* L) {
                         static_cast<int>(language), selection ? static_cast<size_t>(selection - 1) : std::string::npos,
                         masked, static_cast<int>(top));
     if (lua_toboolean(L, 14) && !masked) {
-      printf("[NOTES-PAINT] bytes=%u cursor=%d field=%d..%d\n", (unsigned)textSize,
-             (int)cursor, (int)top, owner.snapshotFieldBottom());
+      printf("[NOTES-PAINT] bytes=%u cursor=%d field=%d..%d\n", (unsigned)textSize, (int)cursor, (int)top,
+             owner.snapshotFieldBottom());
     }
     status = lua_pcall(L, 1, 1, 0);
   }

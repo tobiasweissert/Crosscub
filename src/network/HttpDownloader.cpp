@@ -12,8 +12,8 @@
 #include <esp_http_client.h>
 #include <strings.h>
 
-#include <cstdio>
 #include <charconv>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <utility>
@@ -299,8 +299,8 @@ HttpDownloader::DownloadError runGetDefault(const std::string& url, const std::s
       };
       bool valid = range.substr(0, 6) == "bytes ";
       if (valid) range.remove_prefix(6);
-      valid = valid && number(start, '-') && number(end, '/') && number(total, 0) &&
-              start == sink.resumeOffset && start <= end && end < total && end == total - 1 &&
+      valid = valid && number(start, '-') && number(end, '/') && number(total, 0) && start == sink.resumeOffset &&
+              start <= end && end < total && end == total - 1 &&
               (responseLength == 0 || static_cast<uint64_t>(responseLength) == total - start) &&
               (!options || !options->maxBytes || total <= options->maxBytes);
       if (!valid) {

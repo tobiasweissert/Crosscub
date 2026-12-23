@@ -1,8 +1,8 @@
 #include "Dictation.h"
 
 #include <algorithm>
-#include <cstring>
 #include <cstdio>
+#include <cstring>
 
 #include "WhistleModelLease.h"
 #if defined(CROSSCUB_WHISTLE) && !defined(SIMULATOR)
@@ -24,6 +24,8 @@
 
 namespace ink {
 const char* Dictation::state() const {
+  // Differs per build variant.
+  // cppcheck-suppress knownConditionTrueFalse
   if (!supported()) return "unavailable";
   if (cancelled_.load()) return busy() ? "cancelling" : "cancelled";
   switch (phase_.load(std::memory_order_acquire)) {
@@ -88,8 +90,7 @@ bool Dictation::start(int language, bool stream) {
   // from PSRAM because a single 64 KiB internal-RAM block may be unavailable
   // after Wi-Fi plus model download (suspected fragmentation, unproven on
   // device). WithCaps creation requires vTaskDeleteWithCaps at worker exit.
-  if (xTaskCreateWithCaps(worker, "whistle", 65536, this, 1, nullptr,
-                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+  if (xTaskCreateWithCaps(worker, "whistle", 65536, this, 1, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
     std::strcpy(error_, "Not enough memory for speech worker.");
     std::strcpy(rejection_, "Not enough memory for speech worker.");
     phase_.store(5);
@@ -109,8 +110,8 @@ int Dictation::checkCancel(void* ptr) {
   auto& io = *static_cast<IO*>(ptr);
   uint32_t now = millis();
   if (io.metrics.stage && now - io.reportAt >= 5000) {
-    printf("[WHISTLE] stage=%s sd_kib=%lu remaining_ms=%ld\n", io.metrics.stage,
-           (unsigned long)(io.readBytes / 1024), (long)(int32_t)(io.owner->deadline_ - now));
+    printf("[WHISTLE] stage=%s sd_kib=%lu remaining_ms=%ld\n", io.metrics.stage, (unsigned long)(io.readBytes / 1024),
+           (long)(int32_t)(io.owner->deadline_ - now));
     io.reportAt = now;
   }
   if (now - io.yieldAt >= 20) {
@@ -197,8 +198,7 @@ void Dictation::capture(void* arg) {
     }
     constexpr int64_t minimumRms = 48;  // PCM counts, approximately -57 dBFS
     constexpr int64_t frameThreshold = minimumRms * minimumRms * frame * frame;
-    if (squares * static_cast<int64_t>(frame) - static_cast<int64_t>(sum) * sum >=
-        frameThreshold) {
+    if (squares * static_cast<int64_t>(frame) - static_cast<int64_t>(sum) * sum >= frameThreshold) {
       ++voiced;
       quiet = 0;
     } else {
@@ -215,8 +215,8 @@ void Dictation::capture(void* arg) {
   }
   if (!c.error) publish();
   c.healthy = mic.close();
-  printf("[WHISTLE] capture end clips=%u missed_ms=%lu status=%s\n", c.written.load(),
-         (unsigned long)(dropped / 16), c.error ? c.error : "stopped");
+  printf("[WHISTLE] capture end clips=%u missed_ms=%lu status=%s\n", c.written.load(), (unsigned long)(dropped / 16),
+         c.error ? c.error : "stopped");
   c.done.store(true);
   vTaskDelete(nullptr);
 }
@@ -225,9 +225,9 @@ const char* Dictation::stream(void* io, float* audio, bool& healthy) {
   auto* pcm = static_cast<int16_t*>(heap_caps_malloc(3 * 64000 * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!pcm) return "Not enough PSRAM for streaming.";
   Capture c{this, pcm};
-  const char* error = nullptr;
+  const char* failure = nullptr;
   if (xTaskCreate(capture, "notes-mic", 4096, &c, 2, nullptr) != pdPASS) {
-    error = "Could not start microphone worker.";
+    failure = "Could not start microphone worker.";
   } else {
     phase_.store(2);
     unsigned next = 0;
@@ -242,7 +242,7 @@ const char* Dictation::stream(void* io, float* audio, bool& healthy) {
       const auto* samples = pcm + (next % 2) * 64000;
       int peak = 0;
       unsigned long absSum = 0;
-      int32_t sum = 0; // 64000 signed 16-bit samples fit in int32_t.
+      int32_t sum = 0;  // 64000 signed 16-bit samples fit in int32_t.
       for (size_t i = 0; i < n; ++i) {
         sum += samples[i];
         const int amplitude = std::abs(static_cast<int>(samples[i]));
@@ -262,29 +262,32 @@ const char* Dictation::stream(void* io, float* audio, bool& healthy) {
       trace.reportAt = began;
       trace.readBytes = 0;
       trace.metrics = {};
-      printf("[WHISTLE] clip=%u samples=%u peak=%d mean_abs=%lu bias=%d\n", next, (unsigned)n, peak, absSum / n, bias);
+      printf("[WHISTLE] clip=%u samples=%u peak=%d mean_abs=%lu bias=%d\n", next, (unsigned)n, peak,
+             (unsigned long)(absSum / n), bias);
 #ifdef ESP_PLATFORM
       HalPowerManager::Lock inferenceSpeed;
 #endif
       deadline_ = began + 120000;
-      int rc = whistle_offline_session(readModel, checkCancel, io, audio, n, language_, text_, sizeof(text_), &trace.metrics, trace.directory);
+      int rc = whistle_offline_session(readModel, checkCancel, io, audio, n, language_, text_, sizeof(text_),
+                                       &trace.metrics, trace.directory);
       printf("[WHISTLE] clip=%u stage=%s rc=%d ms=%lu sd_kib=%lu text_bytes=%u\n", next,
              trace.metrics.stage ? trace.metrics.stage : "init", rc, (unsigned long)(millis() - began),
              (unsigned long)(trace.readBytes / 1024), (unsigned)strlen(text_));
       trace.metrics.stage = nullptr;
-      if (rc == WHISTLE_OK) pending_.store(true);
+      if (rc == WHISTLE_OK)
+        pending_.store(true);
       else if (rc != WHISTLE_AUDIO) {
-        error = rc == WHISTLE_MEMORY ? "Not enough PSRAM for speech." : "Transcription failed or timed out.";
+        failure = rc == WHISTLE_MEMORY ? "Not enough PSRAM for speech." : "Transcription failed or timed out.";
         break;
       }
     }
     c.finish.store(true);
     while (!c.done.load()) vTaskDelay(1);
     healthy = c.healthy;
-    if (!error) error = c.error;
+    if (!failure) failure = c.error;
   }
   heap_caps_free(pcm);
-  return error;
+  return failure;
 }
 void Dictation::worker(void* ptr) {
   auto* self = static_cast<Dictation*>(ptr);
@@ -343,9 +346,8 @@ void Dictation::run() {
     hex[64] = 0;
     if (stopped_.load()) break;
     if (hashStatus) {
-      failure = static_cast<int32_t>(millis() - deadline_) >= 0
-                    ? "Whistle model read timed out. Retry."
-                    : "Whistle model read failed. Retry.";
+      failure = static_cast<int32_t>(millis() - deadline_) >= 0 ? "Whistle model read timed out. Retry."
+                                                                : "Whistle model read failed. Retry.";
       break;
     }
     if (std::strcmp(hex, WHISTLE_MODEL_SHA256)) {
@@ -369,9 +371,9 @@ void Dictation::run() {
       break;
     }
     phase_.store(2, std::memory_order_release);
-    uint32_t start = millis(), lastData = start;
+    uint32_t startedMs = millis(), lastData = startedMs;
     int16_t pcm[128];
-    while (!stopped_.load() && !checkCancel(&io) && samples < 64000 && millis() - start < 4000) {
+    while (!stopped_.load() && !checkCancel(&io) && samples < 64000 && millis() - startedMs < 4000) {
       const size_t bytes = microphone.read(reinterpret_cast<uint8_t*>(pcm), sizeof(pcm));
       const size_t got = bytes / sizeof(pcm[0]);
       if (bytes > sizeof(pcm) || (bytes & 1)) {
@@ -396,7 +398,8 @@ void Dictation::run() {
       break;
     }
     phase_.store(3, std::memory_order_release);
-    int rc = whistle_offline_session(readModel, checkCancel, &io, audio, samples, language_, text_, sizeof(text_), nullptr, io.directory);
+    int rc = whistle_offline_session(readModel, checkCancel, &io, audio, samples, language_, text_, sizeof(text_),
+                                     nullptr, io.directory);
     if (rc != WHISTLE_OK) {
       failure = rc == WHISTLE_MEMORY      ? "Not enough PSRAM for speech."
                 : rc == WHISTLE_MODEL     ? "Model SD read failed."

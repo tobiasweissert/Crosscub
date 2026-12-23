@@ -7,8 +7,8 @@
 #include "WhistleOffline.h"
 // Lifecycle fixture only: hardware, SHA and inference are controlled here.
 // Real model inference and checksum rejection run independently in host.c.
-extern "C" int whistle_offline_session(WhistleRead, WhistleCancel cancel, void* ctx, const float* audio, size_t n, int lang,
-                               char* out, size_t, WhistleMetrics*, const WhistleModelDirectory*) {
+extern "C" int whistle_offline_session(WhistleRead, WhistleCancel cancel, void* ctx, const float* audio, size_t n,
+                                       int lang, char* out, size_t, WhistleMetrics*, const WhistleModelDirectory*) {
   assert(n >= 4000 && n <= 64000);
   assert(lang == 0 || lang == 1);
   assert(!powered);
@@ -116,7 +116,7 @@ int main() {
   // The cooperative fixture fills both slots, then sends Stop. Polling must
   // deliver both buffered clips, including the one completed after Stop.
   static unsigned pcmBytes = 0, delivered = 0;
-  micRailHeldLow = true; // Sticky wake after powerDownRailsForSleep().
+  micRailHeldLow = true;  // Sticky wake after powerDownRailsForSleep().
   onMicRead = [](void* dest, size_t bytes) {
     assert(powered && !micRailHeldLow);
     auto* pcm = static_cast<int16_t*>(dest);

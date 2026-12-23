@@ -5,7 +5,7 @@
 #include "BookReadingStats.h"
 
 ReadingActivityBooks ReadingActivityBooks::load(const ReadingStatsDate& today, const std::string& activeCachePath,
-                                               const bool activeCompleted, const ReadingStatsDate& activeFinished) {
+                                                const bool activeCompleted, const ReadingStatsDate& activeFinished) {
   ReadingActivityBooks result;
   if (!today.isValid()) return result;
   result.valid = true;

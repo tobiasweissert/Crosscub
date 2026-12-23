@@ -158,8 +158,8 @@ int main(int argc, char** argv) {
     assert(last == 200000 && callbacks > 1 && callbacks <= 5);
   }
   // A 206 must identify exactly the requested suffix before any bytes are appended.
-  for (const std::string range : {"", "bytes 2-5/6", "bytes 3-6/6", "bytes 3-4/6", "bytes 3-5/*",
-                                  "bytes -3-5/6", "bytes 18446744073709551616-5/6", "bytes 3-5/6junk"}) {
+  for (const std::string range : {"", "bytes 2-5/6", "bytes 3-6/6", "bytes 3-4/6", "bytes 3-5/*", "bytes -3-5/6",
+                                  "bytes 18446744073709551616-5/6", "bytes 3-5/6junk"}) {
     reset();
     put(partPath, "abc");
     fixture({{206, "def", "", "", true, -2, range}});
@@ -207,14 +207,16 @@ int main(int argc, char** argv) {
   capacity = model.size() - prefix;  // Only the missing suffix needs new SD space.
   fixture({{302, "", "https://release-assets.githubusercontent.com/fixture", "", true},
            {206, model.substr(prefix), "", "", true, -2,
-            "bytes " + std::to_string(prefix) + "-" + std::to_string(model.size() - 1) + "/" + std::to_string(model.size())}});
+            "bytes " + std::to_string(prefix) + "-" + std::to_string(model.size() - 1) + "/" +
+                std::to_string(model.size())}});
   {
     ink::WhistleModelDownload d;
     run(d, true);
     assert(std::string(d.state()) == "ready" && read(disk(finalPath)) == model);
     for (const auto& r : requests) assert(r.headers.at("Range") == "bytes=" + std::to_string(prefix) + "-");
     assert(requests.back().read == model.size() - prefix && d.downloaded() == model.size());
-    std::cout << "Idle-timeout retry transferred suffix=" << requests.back().read << " of " << model.size() << " bytes\n";
+    std::cout << "Idle-timeout retry transferred suffix=" << requests.back().read << " of " << model.size()
+              << " bytes\n";
   }
   // A server ignoring Range must restart safely, not append a second model.
   reset();
@@ -231,7 +233,8 @@ int main(int argc, char** argv) {
   put(finalPath, "preserve me");
   put(partPath, std::string(prefix, 'x'));
   fixture({{206, model.substr(prefix), "", "", true, 0,
-            "bytes " + std::to_string(prefix) + "-" + std::to_string(model.size() - 1) + "/" + std::to_string(model.size())}});
+            "bytes " + std::to_string(prefix) + "-" + std::to_string(model.size() - 1) + "/" +
+                std::to_string(model.size())}});
   {
     ink::WhistleModelDownload d;
     run(d, true);
