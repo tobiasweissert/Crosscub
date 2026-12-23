@@ -172,6 +172,11 @@ def owner_source_fingerprint(project_dir):
 
 
 def get_hardware_version(project_dir, pioenv):
+    if pioenv == 'sticky-whistle':
+        if any(os.environ.get(key) for key in ('CROSSSMUDGE_RELEASE_VERSION', 'CROSSINK_RELEASE_VERSION',
+                                               'CROSSSMUDGE_RC_HASH', 'CROSSINK_RC_HASH')):
+            raise ValueError('Whistle is an opt-in local variation, not a standard release/RC target')
+        return f'{get_crosssmudge_version(project_dir)}-whistle-sticky'
     if os.environ.get('CROSSSMUDGE_RC_HASH') or os.environ.get('CROSSINK_RC_HASH'):
         return get_release_candidate_version(project_dir)
 
@@ -200,7 +205,7 @@ def inject_version(env):
         ('CROSSINK_GIT_DIRTY', f'\\"{get_git_dirty(project_dir)}\\"'),
     ])
 
-    if pioenv in {'default', 'sticky', 'sticky-owner-test', 'sticky-static-builtins-experimental'}:
+    if pioenv in {'default', 'sticky', 'sticky-owner-test', 'sticky-static-builtins-experimental', 'sticky-whistle'}:
         version_string = get_hardware_version(project_dir, pioenv)
         if os.environ.get('CROSSSMUDGE_RC_HASH') or os.environ.get('CROSSINK_RC_HASH'):
             print(f'Crosscub RC build version: {version_string}')

@@ -108,6 +108,12 @@ class KeyboardEntryActivity : public Activity {
   // Binary search over the monotonic prefix advance; always advances at least
   // one byte so an oversized glyph cannot stall the wrap loop.
   int lineBreakEnd(std::string& s, int start, int maxWidth) const;
+  int nextLineStart(const std::string& s, int end) const;
+  struct TextViewport {
+    int top, margin, width, toggleReserve, first, rows;
+  };
+  // Shared by painting and touch mapping; stores no unbounded per-draft row table.
+  TextViewport textViewport(std::string& displayText) const;
 
   const freeink::ui::KeyboardLayout& currentLayout() const;
   const freeink::ui::KeyboardKey* selectedKey() const;

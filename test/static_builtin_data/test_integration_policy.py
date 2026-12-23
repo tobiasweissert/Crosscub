@@ -27,7 +27,7 @@ class IntegrationPolicy(unittest.TestCase):
         c.read(ROOT/'platformio.ini')
         self.assertEqual(c['platformio']['default_envs'], 'sticky')
         self.assertEqual(c['crossink']['version'], '2.0.0')
-        packed = ['sticky', 'default', 'sticky-owner-test', EXPERIMENT]
+        packed = ['sticky', 'default', 'sticky-owner-test', EXPERIMENT, 'sticky-whistle']
         for name in packed:
             self.assertEqual(option(c, 'env:'+name, 'custom_static_builtin_data', 'no'), 'yes')
             self.assertEqual(option(c, 'env:'+name, 'custom_i18n_builtin_langs'), 'all')
@@ -50,7 +50,8 @@ class IntegrationPolicy(unittest.TestCase):
             self.assertFalse(baseline-candidate)
         for key in ['custom_sdkconfig', 'build_flags', 'extra_scripts', 'custom_sticky_project_lto', 'board',
                     'board_build.partitions', 'board_upload.maximum_size', 'platform', 'custom_firmware_device_type']:
-            self.assertEqual(option(c, 'env:'+EXPERIMENT, key), option(c, 'env:sticky', key))
+            for name in [EXPERIMENT, 'sticky-whistle']:
+                self.assertEqual(option(c, 'env:'+name, key), option(c, 'env:sticky', key))
         self.assertEqual(option(c, 'env:sticky', 'board_upload.maximum_size'), '6553600')
         self.assertEqual(option(c, 'env:sticky', 'board_build.partitions'), 'partitions.csv')
 
@@ -92,12 +93,12 @@ class IntegrationPolicy(unittest.TestCase):
         module.Proposal('test_experiment_actual_lto_hooks_keep_sdk_and_object_policy').test_experiment_actual_lto_hooks_keep_sdk_and_object_policy()
 
     def test_full_bridge_wiring_synthetic_generator_recording(self):
-        for name in ['sticky', 'default', 'sticky-owner-test', EXPERIMENT]:
+        for name in ['sticky', 'default', 'sticky-owner-test', EXPERIMENT, 'sticky-whistle']:
             with self.subTest(name=name):
                 self._exercise_bridge(None, name)
 
     def test_bridge_import_uses_project_dir_not_dunder_file(self):
-        for name in ['sticky', 'default', 'sticky-owner-test', EXPERIMENT]:
+        for name in ['sticky', 'default', 'sticky-owner-test', EXPERIMENT, 'sticky-whistle']:
             with self.subTest(name=name):
                 self._exercise_bridge('/unrelated/scons-wrapper.py', name)
 
@@ -203,9 +204,9 @@ class IntegrationPolicy(unittest.TestCase):
         code = compile(ast.fix_missing_locations(ast.Module(body=bridge, type_ignores=[])), '<actual-bridge-recording>', 'exec')
         class Env(dict):
             def GetProjectOption(self, key, default): return self.get(key, default)
-        approved = [EXPERIMENT, 'sticky', 'default', 'sticky-owner-test']
+        approved = [EXPERIMENT, 'sticky', 'default', 'sticky-owner-test', 'sticky-whistle']
         for name in [*approved, 'sticky-debug', 'debug', 'sticky-simulator', 'simulator',
-                     'other-device', 'sticky-other', EXPERIMENT+'-other']:
+                     'other-device', 'sticky-other', 'sticky-whistle-other', EXPERIMENT+'-other']:
             for optin in ['no', 'yes']:
                 for langs in ['all', '', 'en']:
                     scope = dict(env=Env(PIOENV=name, custom_static_builtin_data=optin, custom_i18n_builtin_langs=langs), Import=lambda *_: None, accepted=False)

@@ -26,7 +26,12 @@ extern "C" {
 }
 enum class Color{Clear,Black,White,LightGray,DarkGray};
 struct DummyCache{bool isScanning()const{return false;}};
+namespace glyphBitmap {struct Frame;}
+#define LOG_ERR(...) ((void)0)
 class GfxRenderer{public:
+ enum RenderMode {BW,GRAYSCALE_LSB,GRAYSCALE_MSB};
+ enum class DitherMode {Replace,PreserveInk};
+ int clipLeft_=0,clipTop_=0,clipRight_=32767,clipBottom_=32767;
  enum Orientation{Portrait,PortraitInverted,LandscapeClockwise,LandscapeCounterClockwise};
  Orientation orientation=LandscapeCounterClockwise;
  void setOrientation(const Orientation o){orientation=o;}
@@ -39,7 +44,7 @@ class GfxRenderer{public:
  int getScreenHeight()const{return orientation==Portrait||orientation==PortraitInverted?panelWidth:panelHeight;}
  uint8_t*getWriteTarget()const{return frameBuffer;}
  int getWriteOriginY()const{return 0;}int getWriteRows()const{return panelHeight;}
- template<Color C>void fillRectImpl(int,int,int,int)const;
+ template<Color C>void fillRectImpl(int,int,int,int,DitherMode mode=DitherMode::Replace)const;
  template<Color C>void drawPixelDither(int,int)const;
  template<Color C>void fillArc(int,int,int,int,int)const;
 '''+proto+'};\n'+function(s,'static inline void rotateCoordinates(')+'\n'+function(s,'void GfxRenderer::drawPixel(const')+'\n'+methods
@@ -59,6 +64,13 @@ extern "C" int prod_capture(lua_State*L){auto&r=runner.renderer_;FILE*f=fopen(lu
 '''
 (O/'production_adapter.cpp').write_text(code)
 c=(R/'test/crossplay_ports/runner.c').read_text()
+# Accept clang-formatted host scaffolding without changing extracted product methods.
+c=re.sub(r'\{"([^"\n]+)",\s+(\w+)\}',r'{"\1",\2}',c)
+c=re.sub(r'static const luaL_Reg api\[\]\s*=\s*', 'static const luaL_Reg api[]=', c)
+c=re.sub(r'const luaL_Reg libs\[\]\s*=\s*', 'const luaL_Reg libs[]=', c)
+c=re.sub(r'int err\s*=\s*luaL_loadfile', 'int err=luaL_loadfile', c)
+c=re.sub(r'lua_pushinteger\(L,\s*40\);\s*lua_setfield\(L,\s*-2,\s*"button_hints_height"\)', 'lua_pushinteger(L,40);lua_setfield(L,-2,"button_hints_height")', c)
+c=c.replace('lua_setglobal(L, "smudge")', 'lua_setglobal(L,"smudge")')
 # Touch-present Sticky has no hardware button hint strip (UITheme::getMetrics).
 # Other theme values remain explicitly host-adapted, not a full theme renderer.
 theme=(R/'src/components/UITheme.cpp').read_text()
@@ -81,7 +93,7 @@ def option(section,key):
  elif config.has_option(section,'extends'):return option(config.get(section,'extends').strip(),key)
  else:return ''
  return re.sub(r'\$\{([^}.]+)\.([^}]+)\}',lambda m:option(m[1],m[2]),value)
-board_defines=re.findall(r'-D((?:FREEINK_DEVICE_|CROSSINK_APP_DEVICE_|CROSSINK_APP_CAP_)[A-Z0-9_]+)(?:=([^\s]+))?',option('env:sticky-owner-test','build_flags'))
+board_defines=re.findall(r'-D((?:FREEINK_DEVICE_|CROSSINK_APP_DEVICE_|CROSSINK_APP_CAP_)[A-Z0-9_]+)(?:=([^\s]+))?',option('env:sticky','build_flags'))
 board_args=['-D'+name+'='+(value or '1') for name,value in board_defines]
 cap=(R/'include/AppCapabilities.h').read_text();mapping=''
 identity='#include <cstring>\n'+mapping+'\n#include "LuaRuntime.h"\nclass LuaRunner{public:static LuaRunner* s_activeRunner;bool browser_=false;struct Http{struct Access{bool random=false;}backendAccess;}http_;static int l_getDevice(lua_State*);static int l_hasFeature(lua_State*);};\nLuaRunner* LuaRunner::s_activeRunner=nullptr;\n'+function(lua,'int LuaRunner::l_getDevice(')+'\n'+function(lua,'int LuaRunner::l_hasFeature(')+'\nextern "C" int prod_get_device(lua_State*L){return LuaRunner::l_getDevice(L); }\nextern "C" int prod_open_libraries(lua_State*L){return ink::runtime::openEssential(L); }\n'
@@ -93,7 +105,7 @@ start=c.index(' const luaL_Reg libs[]=');end=c.index(' lua_newtable(L);',start)
 c=c[:start]+' if(prod_open_libraries(L)!=LUA_OK){fprintf(stderr,"Production Lua libraries failed\\n");lua_close(L);return 3;}\n'+c[end:]
 (O/'runner.c').write_text(c)
 subprocess.run(['c++','-O2','-std=c++17',*board_args,'-I'+str(R/'lib/Lua/src'),'-I'+str(R/'src/activities/apps/lua'),'-c',str(O/'production_identity.cpp'),'-o',str(O/'production_identity.o')],check=True)
-(O/'identity-proof.json').write_text(json.dumps({'profile':'sticky-owner-test','defines':board_args,'function_sha256':hashlib.sha256(function(lua,'int LuaRunner::l_getDevice(').encode()).hexdigest(),'has_feature_sha256':hashlib.sha256(function(lua,'int LuaRunner::l_hasFeature(').encode()).hexdigest(),'libraries_sha256':hashlib.sha256((R/'src/activities/apps/lua/LuaRuntime.h').read_bytes()).hexdigest()},indent=2)+'\n')
+(O/'identity-proof.json').write_text(json.dumps({'profile':'sticky','defines':board_args,'function_sha256':hashlib.sha256(function(lua,'int LuaRunner::l_getDevice(').encode()).hexdigest(),'has_feature_sha256':hashlib.sha256(function(lua,'int LuaRunner::l_hasFeature(').encode()).hexdigest(),'libraries_sha256':hashlib.sha256((R/'src/activities/apps/lua/LuaRuntime.h').read_bytes()).hexdigest()},indent=2)+'\n')
 subprocess.run(['cc','-O2','-I'+str(R/'lib/Lua/src'),'-c',str(O/'runner.c'),'-o',str(O/'runner.o')],check=True)
 subprocess.run(['cc','-O2','-I'+str(R/'lib/Lua/src'),'-c',*[str(p) for p in sorted((R/'lib/Lua/src').glob('*.c'))]],cwd=O,check=True)
 subprocess.run(['c++','-O2','-std=c++17','-I'+str(R/'lib/Lua/src'),'-c',str(O/'production_adapter.cpp'),'-o',str(O/'production_adapter.o')],check=True)

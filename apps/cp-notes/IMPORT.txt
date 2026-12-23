@@ -1,3 +1,7 @@
+On updated Sticky firmware, use NEW NOTE for the native keyboard or Whistle dictation.
+New notes use only absent cards among 1–8; full/empty/corrupt existing cards are never overwritten.
+Review and SAVE NEW NOTE, or DISCARD before saving without creating a journal.
+
 Create note1.md through note8.md with your real text in this app folder.
 Maximum 3072 bytes and 97 lines each; oversized input is refused, not truncated.
 Markdown tasks: - [ ] Milk or - [x] Eggs. UTF-8 is retained.

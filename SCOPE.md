@@ -43,6 +43,7 @@ never erase SD/NVS or durable book/app state for a rebrand or derived cache rebu
 | Timezone/About | Modern timezone/DST and About route with owner quarter-hour fallback | RTC stays UTC for TLS; physical date/day/heatmap and UI qualification |
 | Stats/persistence | Owner pace/history/heatmap; per-book stats-off; explicit migration/recovery guards | Full metadata moves/delete/reset, durable error acknowledgement, FAT interruption/recovery |
 | Web/security | Modern plugin/fetch/protected routes plus owner applications; credentials denied independently of hidden preference | Enum display-index/raw POST, value16 and save acknowledgement; independent transports and publication limits |
+| Whistle offline Notes (opt-in) | `sticky-whistle` SD-backed native engine/async Lua record-stop-review-append plus New note via shared native keyboard or dictation; standard Sticky remains unavailable, partitions/OTA/data unchanged | Exact target build plus physical microphone/SD throughput, memory, cancellation/sleep and en/de quality; see [variation](docs/development/whistle-offline.md) |
 | SDK/memory/display | New SDK APIs/dependencies/security overlays retain owner memory and refresh policies | Standard Sticky BIN+ELF compile, actual resolved toolchain, trust/display/power tests |
 
 ## Delivery/security gates

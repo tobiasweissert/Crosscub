@@ -1,0 +1,28 @@
+Whistle ESP32 (independent native C99 inference engine)
+Upstream: https://github.com/andrisgauracs/whistle-esp32
+Pinned revision: 383e0088d7140a89a9111aa985671190a9048aa3
+License: Apache License 2.0 (LICENSE alongside this file).
+
+Crosscub changes:
+- Added WhistleOffline.c/.h and WhistleMemory.h: bounded allocation tracking,
+  C-only failure unwinding, exact-model checksum admission, cooperative cancel,
+  four-second clips and en/de greedy dictation.
+- nd_whistle.c/.h: optional tensor reader and per-row engram fetch; original
+  mmap entrypoint remains available. Non-CQ tensors/output head stay resident;
+  transient CQ tensors share a bounded SD cache.
+- nd_model.h, nd_quant.c and nd_tokenizer.c: all engine allocations routed
+  through the tracked PSRAM-only allocator (including quant/tokenizer scratch).
+- nd_utf8.c retains only the upstream UTF-8 lowercase helper. The LED parser
+  and multilingual colour-command dictionaries are not included.
+- Model preparation scripts scripts/whistle_cact.py and whistle_strip.py are
+  copied from the same pinned upstream, under this same Apache-2.0 license.
+  scripts/prepare_whistle.py verifies immutable source/output model hashes.
+
+Whistle model: Cactus Compute, https://huggingface.co/Cactus-Compute/whistle
+Pinned model revision: 88cb00eeb8928ddbcd410b491584f938ba030b07
+Model license: Apache-2.0. Weights are prepared separately, not embedded in
+firmware or committed here. Retain the license with redistributed model data.
+
+This is not the official Cactus runtime and does not imply Cactus endorsement.
+Existing Crosscub, CrossSmudge, CrossInk, CrossPoint, FreeInk and app credits
+and licenses remain in force.

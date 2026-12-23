@@ -115,6 +115,9 @@ def rename_firmware(source, target, env):
     build_dir = os.path.dirname(src)
 
     device_type = _get_firmware_device_type(env)
+    if env['PIOENV'] == 'sticky-whistle':
+        _copy_artifact(src, os.path.join(build_dir, 'crosscub-sticky-whistle-experimental.bin'))
+        return
     default_dst = os.path.join(build_dir, f'crosscub-{device_type}.bin')
     _copy_artifact(src, default_dst)
 

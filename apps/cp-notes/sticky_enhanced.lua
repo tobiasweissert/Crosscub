@@ -1,7 +1,14 @@
 local N=dofile('core.lua');local S=dofile('storage.lua');local F=dofile('graphics.lua')
+local D=dofile('dictation.lua');local voicePage=1;local reviewPainted=false
 local doc,lines,index,selected,screen,choice='',{},1,1,'library',1
 -- Only a card loaded through load() owns the document and journal sequence.
 local loaded=false
+local creating=false;local draft='';local entry;local createSlot;local attempted=false;local draftPainted=false
+-- shortcut: eight journal cards; creation uses only truly absent slots, never empty/corrupt imports.
+local function vacant(i)
+ if not smudge.file_exists then return false end
+ return not smudge.file_exists('note'..i..'.md') and not smudge.file_exists('note-'..i..'-a.dat') and not smudge.file_exists('note-'..i..'-b.dat')
+end
 local hits={};local summaries={};local pages={};local viewPage=1;local pageAnchor=0;local closed=false;local original;local offset=0;local notice='';local w,h=480,800;local margin=25;local pageRows=8;local pending=''
 local function save()
  if not loaded then return true end
@@ -19,8 +26,42 @@ local function load(index_)
  end
  lines=N.parse(doc,true);loaded=true;screen='note'
 end
-local function redraw()smudge.request_update()end
-local options={'Resume','Clear checked lines','Convert to checklist','Convert to page','Import from note file','Help','Save and close'}
+local function redraw()hits={};smudge.request_update()end
+local function abandon()
+ if entry then smudge.text_entry_cancel(entry);smudge.text_entry_poll(entry);entry=nil end
+ D.cancel();creating=false;draft='';createSlot=nil;attempted=false;screen='library';choice=1;notice='';redraw()
+end
+local function newnote()
+ for i=1,8 do if vacant(i) then
+  creating=true;createSlot=i;attempted=false;draft='';screen='create';choice=1;notice='';redraw();return
+ end end
+ notice='Library full: all 8 cards are reserved.';redraw()
+end
+local function method()
+ if choice==3 then abandon();return end
+ if choice==2 then screen='voice_language';choice=1
+ elseif smudge.text_entry_request then
+  entry=smudge.text_entry_request('New note','',3072,'text')
+  if entry then screen='keyboard' else notice='Keyboard busy. Try again.' end
+ else notice='Native keyboard firmware required.' end
+ redraw()
+end
+local function review(text)
+ draftPainted=false
+ if type(text)=='string' and text:find('%S') and N.validate(text) then draft=text;voicePage=1;screen='create_review';notice=''
+ else draft='';screen='create';choice=1;notice='Empty or invalid note: 3072 bytes / 97 lines.' end
+ redraw()
+end
+local function createSave()
+ if not draftPainted then return end
+ if not attempted then
+  if not vacant(createSlot) then notice='Card changed. Cancel and try New note again.';redraw();return end
+  S.scope(createSlot);attempted=true
+ end
+ if not S.save(draft) then notice='Save failed. Keep app open and retry.';redraw();return end
+ local target=createSlot;creating=false;createSlot=nil;draft='';notice='';summaries[target]=nil;load(target);redraw()
+end
+local options={'Resume','Clear checked lines','Convert to checklist','Convert to page','Import from note file','Help','Save and close','Offline dictation'}
 local function change(new)
  summaries[index]=nil;pageAnchor=0;viewPage=1;S.last=nil;offset=0;doc=new;lines=nil;collectgarbage('collect');lines=N.parse(doc,true);selected=math.min(selected,#lines);redraw()
 end
@@ -31,6 +72,7 @@ local function operate()
  elseif choice==3 then change(N.tolist(doc,lines));screen='note'
  elseif choice==4 then change(N.strip(doc,lines));screen='note'
  elseif choice==6 then screen='help'
+ elseif choice==8 then D.cancel();screen='voice_language';choice=1
  elseif save() then loaded=false;screen='library';choice=index end
  redraw()
 end
@@ -92,15 +134,15 @@ local function plan(top,bottom,reserved)
  viewPage=math.max(1,math.min(viewPage,#pages));return total,done
 end
 function on_draw()
- w,h=smudge.get_bounds();hits={};smudge.clear();local title=screen=='library' and 'NOTES' or 'NOTE '..index
+ w,h=smudge.get_bounds();hits={};smudge.clear();local title=screen=='library' and 'NOTES' or creating and 'NEW NOTE' or 'NOTE '..index
  if screen=='library' then F.header(title,w) else F.header('',w);F.text(title,16,26,20,true) end
- if screen~='library' then
+ if not creating and screen~='library' and screen~='voice' and screen~='voice_language' then
   smudge.rect(w-79,5,66,66,true,false);smudge.bitmap(w-62,22,32,32,F.settings,false)
   hit(F.box(w-79,5,66,66),'menu')
  end
  local footer=F.box(16,h-68,w-32,52)
  if screen=='library' then
-  local capacity=math.max(1,(h-68-12-119+12)//116);local start=(choice-1)//capacity*capacity+1
+  local capacity=math.max(1,(h-68-12-119+12)//116);local start=(math.min(choice,8)-1)//capacity*capacity+1
   for i=start,math.min(8,start+capacity-1) do
    local item=summary(i);local y=119+(i-start)*116;local badge=F.box(16,y+14,76,76)
    if item.total>0 then F.rect(badge,true);F.center(item.done..'/'..item.total,badge,F.fit(item.done..'/'..item.total,68,10),true)
@@ -115,7 +157,10 @@ function on_draw()
    hit(F.box(16,y,w-32,104),'library',i)
   end
   F.center(((start-1)//capacity+1)..' / '..((7)//capacity+1),F.box(16,h-101,w-32,21),10)
-  button('HOW TO IMPORT',footer,'help')
+  local newButton=F.box(16,footer.y,(w-44)//2,52)
+  button('NEW NOTE',newButton,'new')
+  if choice==9 then F.corners(F.box(newButton.x-4,newButton.y-4,newButton.w+8,newButton.h+8),10,2)end
+  button('IMPORT HELP',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'help',nil,true)
  elseif screen=='note' then
   local total,done=0,0;for _,v in ipairs(lines) do local row=N.row(v);if row.mark then total=total+1;if row.checked then done=done+1 end end end
   local top=119
@@ -143,18 +188,61 @@ function on_draw()
    button('CLEAR DONE',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'clear',nil,true)
   else button('OPTIONS',footer,'menu') end
  elseif screen=='menu' then
-  local pitch=math.min(76,(h-119-100)//#options)
-  for i,label in ipairs(options) do local b=F.box(16,119+(i-1)*pitch,w-32,pitch)
+  local capacity=math.max(1,(h-269)//52);local first=(choice-1)//capacity*capacity+1
+  local pitch=math.min(76,(h-269)//math.min(capacity,#options))
+  for i=first,math.min(#options,first+capacity-1) do local label=options[i];local b=F.box(16,119+(i-first)*pitch,w-32,pitch)
    F.text(label:upper(),16,b.y+(b.h-25)//2,F.fit(label,w-32,20));if i<#options then smudge.rect(16,b.y+b.h-1,w-32,1,true,true) end
    if choice==i then F.corners(b,10,2) end;hit(b,'option',i)
   end
+  if #options>capacity then
+   button('PREVIOUS',F.box(16,h-150,(w-44)//2,52),'menu_page',-capacity,true)
+   button('NEXT',F.box(28+(w-44)//2,h-150,(w-44)//2,52),'menu_page',capacity,true)
+  end
   button('BACK',footer,'resume')
+ elseif screen=='create' then
+  for i,label in ipairs({'KEYBOARD','OFFLINE DICTATION','CANCEL'}) do
+   button(label,F.box(16,119+(i-1)*76,w-32,64),'create_method',i,i~=choice)
+  end
+  F.center('Uses a free card. Existing notes stay unchanged.',F.box(16,h-150,w-32,32),10)
+ elseif screen=='keyboard' then
+  F.sheet('Opening native keyboard...',F.box(16,119,w-32,h-260))
+ elseif screen=='create_review' then
+  local rows=wrap(draft,w-32,10);local count=math.max(1,(h-260)//30)
+  local total=math.max(1,(#rows+count-1)//count);voicePage=math.max(1,math.min(total,voicePage))
+  for i=(voicePage-1)*count+1,math.min(#rows,voicePage*count) do F.text(rows[i],16,119+(i-(voicePage-1)*count-1)*30,10)end
+  button('<',F.box(16,h-150,66,52),'draft_page',-1,true)
+  F.center('REVIEW '..voicePage..' / '..total,F.box(90,h-150,w-180,52),10)
+  button('>',F.box(w-82,h-150,66,52),'draft_page',1,true)
+  button('SAVE NEW NOTE',F.box(16,footer.y,(w-44)//2,52),'create_save')
+  button('DISCARD',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'create_cancel',nil,true)
+  draftPainted=true
+ elseif screen=='voice_language' then
+  for i,label in ipairs({'ENGLISH','DEUTSCH','BACK'}) do
+   local b=F.box(16,119+(i-1)*76,w-32,64);button(label,b,'voice_language',i,i~=choice)
+  end
+ elseif screen=='voice' then
+  if D.state=='review' then
+   local rows=wrap(D.text,w-32,10);local count=math.max(1,(h-260)//30)
+   local total=math.max(1,(#rows+count-1)//count);voicePage=math.max(1,math.min(total,voicePage))
+   for i=(voicePage-1)*count+1,math.min(#rows,voicePage*count) do F.text(rows[i],16,119+(i-(voicePage-1)*count-1)*30,10)end
+   button('<',F.box(16,h-150,66,52),'voice_page',-1,true)
+   F.center(voicePage..' / '..total,F.box(90,h-150,w-180,52),10)
+   button('>',F.box(w-82,h-150,66,52),'voice_page',1,true)
+   button(creating and 'REVIEW NOTE' or 'APPEND',F.box(16,footer.y,(w-44)//2,52),'voice_accept')
+   button('DISCARD',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'voice_cancel',nil,true)
+   reviewPainted=true
+  else
+   local message=D.state=='recording' and 'Listening (up to 4 seconds). STOP when finished.' or D.state=='loading' and 'Checking local SD model. Microphone is off.' or D.state=='transcribing' and 'Transcribing offline. Please wait.' or D.error
+   F.sheet(message,F.box(16,119,w-32,h-260))
+   if D.state=='recording' then button('STOP',F.box(16,footer.y,(w-44)//2,52),'voice_stop')end
+   button('CANCEL',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'voice_cancel',nil,true)
+  end
  elseif screen=='confirm' then
   F.sheet(pending=='clear' and 'Remove all checked lines? The original import file stays unchanged.' or 'Replace this card with its note file? Your saved edits will be replaced.',F.box(16,119,w-32,h-211))
   button('KEEP IT',F.box(16,footer.y,(w-44)//2,52),'confirm',1)
   button(pending=='clear' and 'CLEAR DONE' or 'IMPORT',F.box(28+(w-44)//2,footer.y,(w-44)//2,52),'confirm',2,true)
  elseif screen=='help' then
-  local prose='Copy note1.md through note8.md into this app folder. Each card accepts 3072 bytes and 97 lines. Use - [ ] task or - [x] task for checkboxes. Touch a row to toggle it. Up and Down choose a line; Left and Right scroll long text. Swipe to turn pages. OPTIONS imports a file, converts a card, or clears checked lines with confirmation. Imports stay unchanged; journals hold your edits. Phone editing and sleep notes require host support.'
+  local prose='NEW NOTE creates a card with the native keyboard or optional Whistle offline dictation. Review then SAVE NEW NOTE, or DISCARD. Only absent cards among 1-8 are reused. Copy note1.md through note8.md into this app folder. Each card accepts 3072 bytes and 97 lines. Use - [ ] task or - [x] task for checkboxes. Touch a row to toggle it. Up and Down choose a line; Left and Right scroll long text. Swipe to turn pages. OPTIONS imports a file, converts a card, or clears checked lines with confirmation. Imports stay unchanged; journals hold your edits. Phone editing and sleep notes require host support.'
   local text=wrap(prose,w-32,10);for i,line in ipairs(text) do if 119+(i-1)*26<h-110 then F.text(line,16,119+(i-1)*26,10) end end
   button('BACK',footer,'back')
  end
@@ -162,6 +250,45 @@ function on_draw()
 end
 function on_button(btn,pressed)
  if not pressed or closed then return end
+ if screen=='create' then
+  if btn=='back' then abandon()
+  elseif btn=='up' then choice=(choice-2)%3+1;redraw()
+  elseif btn=='down' then choice=choice%3+1;redraw()
+  elseif btn=='confirm' then method()end
+  return
+ elseif screen=='keyboard' then return
+ elseif screen=='create_review' then
+  if btn=='back' then abandon()
+  elseif btn=='confirm' then createSave()
+  elseif btn=='right' or btn=='down' or btn=='page_forward' then voicePage=voicePage+1;draftPainted=false;redraw()
+  elseif btn=='left' or btn=='up' or btn=='page_back' then voicePage=math.max(1,voicePage-1);draftPainted=false;redraw()end
+  return
+ end
+ if screen=='voice' then
+  hits={}
+  if btn=='back' then D.cancel();if creating then abandon()else screen='note'end
+  elseif D.state=='review' then
+   if btn=='confirm' and reviewPainted then
+    if creating then local text=D.text;D.cancel();review(text);return end
+    local next=D.append(doc)
+    if next then change(next);D.cancel();screen='note';notice='Transcript appended. Save with OPTIONS.'
+    else notice='Append rejected: 3072 bytes / 97 lines maximum.' end
+   elseif btn=='down' or btn=='right' or btn=='page_forward' then voicePage=voicePage+1;reviewPainted=false
+   elseif btn=='up' or btn=='left' or btn=='page_back' then voicePage=math.max(1,voicePage-1);reviewPainted=false end
+  elseif btn=='confirm' and D.state=='recording' then D.stop()end
+  redraw();return
+ elseif screen=='voice_language' then
+  hits={};reviewPainted=false
+  if btn=='back' then screen=creating and 'create' or 'note'
+  elseif btn=='up' then choice=(choice-2)%3+1
+  elseif btn=='down' then choice=choice%3+1
+  elseif btn=='confirm' then
+   if choice==3 then screen=creating and 'create' or 'note'
+   elseif D.start(choice==1 and 'en' or 'de') then screen='voice';voicePage=1;notice=''
+   else notice=D.error;screen=creating and 'create' or 'note';choice=1 end
+  end
+  redraw();return
+ end
  if screen=='note' and (btn=='page_back' or btn=='page_forward') then viewPage=math.max(1,math.min(#pages,viewPage+(btn=='page_forward' and 1 or -1)));redraw();return end
  if btn=='page_back' then btn='up' elseif btn=='page_forward' then btn='down' end
  if btn=='back' then
@@ -171,8 +298,8 @@ function on_button(btn,pressed)
   elseif screen=='help' and not loaded then screen='library'
   else screen='menu';choice=1 end
  elseif screen=='library' then
-  if btn=='up' then choice=(choice-2)%8+1 elseif btn=='down' then choice=choice%8+1
-  elseif btn=='confirm' then notice='';load(choice) end
+  if btn=='up' then choice=(choice-2)%9+1 elseif btn=='down' then choice=choice%9+1
+  elseif btn=='confirm' then if choice==9 then newnote()else notice='';load(choice)end end
  elseif screen=='note' then
   if btn=='up' then selected=(selected-2)%#lines+1;offset=0 elseif btn=='down' then selected=selected%#lines+1;offset=0
   elseif btn=='confirm' then
@@ -202,7 +329,18 @@ function on_touch(x,y,event)
  if event~='tap' or closed or x<0 or y<0 or x>=w or y>=h then return end
  local item=F.at(hits,x,y);if not item then return end
  local action=item.action;local value=item.value
- if action=='library' then choice=value;on_button('confirm',true)
+ if action=='new' then newnote()
+ elseif action=='create_method' then choice=value;method()
+ elseif action=='create_save' then on_button('confirm',true)
+ elseif action=='create_cancel' then abandon()
+ elseif action=='draft_page' then on_button(value<0 and 'left' or 'right',true)
+ elseif action=='library' then choice=value;on_button('confirm',true)
+ elseif action=='voice_language' then choice=value;on_button('confirm',true)
+ elseif action=='voice_accept' and D.state=='review' then on_button('confirm',true)
+ elseif action=='voice_stop' and D.state=='recording' then on_button('confirm',true)
+ elseif action=='voice_cancel' then on_button('back',true)
+ elseif action=='voice_page' then on_button(value<0 and 'left' or 'right',true)
+ elseif action=='menu_page' then choice=math.max(1,math.min(#options,choice+value));redraw()
  elseif action=='line' then selected=value;offset=0;on_button('confirm',true)
  elseif action=='option' then choice=value;operate()
  elseif action=='confirm' then choice=value;on_button('confirm',true)
@@ -220,6 +358,13 @@ function on_swipe(dir)
   choice=math.max(1,math.min(8,choice+((dir=='up' or dir=='left') and capacity or -capacity)));redraw()
  else on_button(dir,true) end
 end
-function on_update()end
-function on_exit()if loaded then save() end;closed=true;if original then pcall(smudge.set_orientation,original) end end
+function on_update()
+ if entry then
+  local state,text=smudge.text_entry_poll(entry)
+  if state=='done' then entry=nil;review(text)
+  elseif state=='cancelled' or state=='missing' then entry=nil;abandon()end
+ end
+ if screen=='voice' and D.update() then reviewPainted=false;redraw()end
+end
+function on_exit()if entry then smudge.text_entry_cancel(entry);entry=nil end;D.cancel();if loaded then save() end;closed=true;if original then pcall(smudge.set_orientation,original) end end
 return {state=function()return doc,lines,screen,index end,hits=function()return hits end,pages=function()return pages,viewPage end}

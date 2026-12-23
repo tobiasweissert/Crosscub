@@ -9,6 +9,7 @@
 #include "../../../../lib/AirDrop/browser/BrowserLaunch.h"
 #include "GfxRenderer.h"
 #include "LuaTouchDispatch.h"
+#include "LuaTextEntryModal.h"
 #include "MappedInputManager.h"
 #include "Memory.h"
 #include "activities/Activity.h"
@@ -95,8 +96,14 @@ class LuaAppActivityAdapter : public Activity {
   }
 
   bool handleHomeGesture() override {
-    if (runner_ && runner_->cooperativeBrowser()) runner_->requestNativeCancel();
+    if (runner_) runner_->requestNativeCancel();
     return false;  // ActivityManager's existing global Home path owns navigation.
+  }
+
+  void prepareForSleep() override {
+    if constexpr (requires(Runner& r) { r.closeDictation(); }) {
+      if (runner_) runner_->closeDictation();
+    }
   }
 
   bool preventAutoSleep() override { return runner_ && runner_->preventAutoSleep(); }
@@ -238,6 +245,12 @@ class LuaAppActivityAdapter : public Activity {
       }
       requestUpdate();
     }
+    // The modal may wait for rendering; release the VM mutex first.
+    ownership.unlock();
+    if constexpr (requires(Runner& r) { r.textEntrySession(); }) {
+      if (!runner_->shouldExit() && !runner_->hasError())
+        ink::openTextEntryModal(*this, renderer, mappedInput, runner_->textEntrySession());
+    }
   }
 
   void render(RenderLock&& lock) override {
@@ -265,6 +278,9 @@ class LuaAppActivityAdapter : public Activity {
     {
       std::lock_guard<std::mutex> lock(luaMutex_);
       if (runner_) {
+        if constexpr (requires(Runner& r) { r.textEntrySession(); }) {
+          if (auto session = runner_->textEntrySession()) session->invalidate();
+        }
         runner_->onExit();
         runner_->shutdown();
         runner_.reset();

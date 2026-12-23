@@ -1102,9 +1102,9 @@
     {
       "id": "cp-notes",
       "name": "Notes",
-      "version": "0.1.4",
+      "version": "0.1.6",
       "author": "CrossPlay contributors; Lua port",
-      "description": "Bounded app-local notes and checklists with manual imports; no phone or sleep-screen integration.",
+      "description": "Create bounded local notes with the native keyboard or optional Whistle offline dictation; existing notes stay unchanged.",
       "files": [
         "IMPORT.txt",
         "LICENSE-CrossPlay.txt",
@@ -1127,6 +1127,7 @@
         "art/sources.json",
         "compact.lua",
         "core.lua",
+        "dictation.lua",
         "enhanced.lua",
         "graphics.lua",
         "icon.raw",

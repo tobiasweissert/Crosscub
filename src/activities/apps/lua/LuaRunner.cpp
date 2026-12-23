@@ -25,6 +25,7 @@
 #include "HalPowerManager.h"
 #include "Logging.h"
 #include "LuaRuntime.h"
+#include "LuaTextEntryBinding.h"
 #include "MappedInputManager.h"
 #include "Memory.h"
 #include "components/TouchRegistry.h"
@@ -125,6 +126,8 @@ void* LuaRunner::customLuaAlloc(void* ud, void* ptr, size_t osize, size_t nsize)
 
 bool LuaRunner::init() {
   shutdown();
+  textEntry_ = std::shared_ptr<TextEntrySession>(new (std::nothrow) TextEntrySession());
+  if (!textEntry_) { setError("Text entry allocation failed"); return false; }
   clearNativeCancel();
   requestedExit_ = false;
   hasError_ = false;
@@ -272,11 +275,13 @@ bool LuaRunner::setBrowserLaunch(const airdrop::browser::LaunchHandle& launch, u
 }
 
 void LuaRunner::shutdown() {
+  if (textEntry_) textEntry_->invalidate();
   if (launchBinding_.launch) {
     launchBinding_.launch->failAttempt(launchBinding_.attempt, airdrop::browser::LaunchError::ExitedBeforeAck);
   }
   requestNativeCancel();
   images_.close();
+  dictation_.close();
   browserFile_.close();
   browserFilePath_.clear();
   browserDirectory_.close();
@@ -541,8 +546,42 @@ void LuaRunner::onExit() {
   }
 }
 
+int LuaRunner::l_dictationStart(lua_State* L) {
+  const char* language = luaL_optstring(L, 1, "en");
+  auto* runner = s_activeRunner;
+  if (!runner || runner->appId_ != "cp-notes" || !Dictation::supported()) {
+    lua_pushnil(L); lua_pushliteral(L, "Offline dictation needs the Whistle firmware variation."); return 2;
+  }
+  int lang = !strcmp(language, "en") ? 0 : !strcmp(language, "de") ? 1 : -1;
+  if (lang < 0 || !runner->dictation_.start(lang)) {
+    lua_pushnil(L); lua_pushliteral(L, "Speech busy, invalid language, or insufficient memory."); return 2;
+  }
+  lua_pushboolean(L, true); return 1;
+}
+int LuaRunner::l_dictationStop(lua_State*) {
+  if (s_activeRunner) s_activeRunner->dictation_.stop();
+  return 0;
+}
+int LuaRunner::l_dictationCancel(lua_State*) {
+  if (s_activeRunner) s_activeRunner->dictation_.cancel();
+  return 0;
+}
+int LuaRunner::l_dictationPoll(lua_State* L) {
+  if (!s_activeRunner) { lua_pushliteral(L, "unavailable"); return 1; }
+  auto& speech = s_activeRunner->dictation_;
+  lua_pushstring(L, speech.state());
+  lua_pushstring(L, speech.text());
+  lua_pushstring(L, speech.error());
+  return 3;
+}
+
 void LuaRunner::registerSmudgeApi() {
   lua_newtable(L);  // table 'smudge' (and 'ink')
+  registerTextEntryApi(L, *textEntry_);
+  lua_pushcfunction(L, l_dictationStart); lua_setfield(L, -2, "dictation_start");
+  lua_pushcfunction(L, l_dictationStop); lua_setfield(L, -2, "dictation_stop");
+  lua_pushcfunction(L, l_dictationPoll); lua_setfield(L, -2, "dictation_poll");
+  lua_pushcfunction(L, l_dictationCancel); lua_setfield(L, -2, "dictation_cancel");
   http_.backendEnabled = browser_;
   http_.backendAccess = HalBrowserBackend::access();
   http::registerApi(L, http_);
@@ -2425,6 +2464,7 @@ int LuaRunner::l_getApiVersion(lua_State* L) {
 int LuaRunner::l_hasFeature(lua_State* L) {
   const char* feat = luaL_checkstring(L, 1);
   bool supported = false;
+  if (strcmp(feat, "native_text_entry") == 0) supported = true;
   if (strcmp(feat, "browser_backend_v1") == 0 || strcmp(feat, "browser_backend_public_v1") == 0) {
     supported = s_activeRunner && s_activeRunner->browser_ && s_activeRunner->http_.backendAccess.random;
   }

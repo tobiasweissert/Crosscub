@@ -1,9 +1,9 @@
 {
   "id": "cp-notes",
   "name": "Notes",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "author": "CrossPlay contributors; Lua port",
-  "description": "Local CrossPlay port. Read PARITY.md for exact limitations on stock firmware.",
+  "description": "Create notes with the native keyboard or optional Whistle offline dictation; local notes and checklists.",
   "entry": "main.lua",
   "min_api": 2
 }

@@ -1161,7 +1161,7 @@ else:
 
     # Owner-approved Sticky production and direct aliases only; other profiles stay raw.
     if "Import" in globals() and env.GetProjectOption("custom_static_builtin_data", "no") == "yes":
-        if env["PIOENV"] not in {"sticky", "default", "sticky-owner-test", "sticky-static-builtins-experimental"}:
+        if env["PIOENV"] not in {"sticky", "default", "sticky-owner-test", "sticky-static-builtins-experimental", "sticky-whistle"}:
             raise RuntimeError("static-builtins packing is scoped to Sticky production and its approved direct aliases")
         if env.GetProjectOption("custom_i18n_builtin_langs", "all") not in ("", "all"):
             raise RuntimeError("static-builtins packing requires every existing language")
