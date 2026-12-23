@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import time
 
 from validate_ota_release import REPOSITORY, validate_release, validate_version
 
@@ -131,8 +132,14 @@ def upload_release(version, firmware, source_sha, *, publish=False):
                      '--verify-tag', '--draft', '--prerelease=false', '--latest=false', '--title', 'Crosscub Firmware v' + version,
                      '--notes', 'Owner-qualified Crosscub Sticky OTA update. SHA256: ' + report['sha256']])
     def verify(draft):
-        release = github('releases/tags/' + tag)
-        if not release or release.get('tag_name') != tag or release.get('draft') is not draft or release.get('prerelease') is not False:
+        # GitHub can show a new or edited release with a delay; only the read is repeated.
+        for attempt in range(5):
+            if attempt:
+                time.sleep(3)
+            release = github('releases/tags/' + tag)
+            if release and release.get('tag_name') == tag and release.get('draft') is draft and release.get('prerelease') is False:
+                break
+        else:
             raise ValueError('GitHub release state read-back mismatch')
         assets = release.get('assets', [])
         expected_url = f'https://github.com/{REPOSITORY}/releases/download/{tag}/{report["filename"]}'

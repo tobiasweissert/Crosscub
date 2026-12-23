@@ -93,8 +93,7 @@ void addStats(GlobalReadingStats& target, const GlobalReadingStats& source) {
   if (source.pageHistoryAnchorPlusOne > 0) {
     for (size_t i = 0; i < source.dailyForwardPages.size() && i < source.pageHistoryAnchorPlusOne; ++i) {
       ReadingStatsDate date;
-      if (source.dailyForwardPages[i] &&
-          readingStatsDateFromDayIndex(source.pageHistoryAnchorPlusOne - 1 - i, date)) {
+      if (source.dailyForwardPages[i] && readingStatsDateFromDayIndex(source.pageHistoryAnchorPlusOne - 1 - i, date)) {
         target.recordForwardPage(date, source.dailyForwardPages[i]);
       }
     }
@@ -180,8 +179,7 @@ StatsLoadOutcome loadFromOpenFile(HalFile& f, GlobalReadingStats& out) {
     return outcome;
   }
 
-  if (!((n == 159 && data[0] == 3) ||
-        (n == GLOBAL_STATS_FILE_SIZE && data[0] == GLOBAL_STATS_VERSION))) return outcome;
+  if (!((n == 159 && data[0] == 3) || (n == GLOBAL_STATS_FILE_SIZE && data[0] == GLOBAL_STATS_VERSION))) return outcome;
   // Validate the extension before publishing any decoded fields to the caller.
   if (data[0] == GLOBAL_STATS_VERSION) {
     const uint32_t anchorPlusOne = readLe32(data, 159);
@@ -439,7 +437,6 @@ uint16_t GlobalReadingStats::displayLongestReadingStreak() const {
                   computeReadingHistoryLongestStreak(readingHistoryAnchorDay, readingHistoryBits));
 }
 
-
 void GlobalReadingStats::recordForwardPage(const ReadingStatsDate& date, const uint32_t pages) {
   if (!date.isValid() || pages == 0) return;
   const uint32_t day = readingStatsDayIndex(date);
@@ -469,5 +466,9 @@ uint32_t datedPages(const GlobalReadingStats& stats, const ReadingStatsDate& tod
   return total;
 }
 }  // namespace
-uint32_t GlobalReadingStats::pagesThisYear(const ReadingStatsDate& today) const { return datedPages(*this, today, false); }
-uint32_t GlobalReadingStats::pagesThisMonth(const ReadingStatsDate& today) const { return datedPages(*this, today, true); }
+uint32_t GlobalReadingStats::pagesThisYear(const ReadingStatsDate& today) const {
+  return datedPages(*this, today, false);
+}
+uint32_t GlobalReadingStats::pagesThisMonth(const ReadingStatsDate& today) const {
+  return datedPages(*this, today, true);
+}

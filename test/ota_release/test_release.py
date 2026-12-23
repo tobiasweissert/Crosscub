@@ -186,6 +186,15 @@ class PublicationTests(unittest.TestCase):
                 if publish:
                     self.assertIn('--latest', commands[1])
                     self.assertIn('--draft=false', commands[1])
+            tag_ref = {'object': {'type': 'commit', 'sha': sha}}
+            for reads, accepted in [([None, base, tag_ref], True), ([None] * 5, False)]:
+                with patch.object(prep, 'check_remote'), patch.object(prep, 'github', side_effect=[tag_ref, *reads]), patch.object(prep, 'release_command') as command, patch.object(prep.time, 'sleep'):
+                    if accepted:
+                        prep.upload_release('1.6.5.4', path, sha)
+                    else:
+                        with self.assertRaises(ValueError):
+                            prep.upload_release('1.6.5.4', path, sha, publish=True)
+                    self.assertEqual(command.call_count, 1, 'a delayed read must never repeat the upload or publish')
             bad = {**base, 'assets': [{**base['assets'][0], 'digest': 'sha256:' + '0'*64}]}
             with patch.object(prep, 'check_remote'), patch.object(prep, 'github', side_effect=[{'object': {'type': 'commit', 'sha': sha}}, bad]), patch.object(prep, 'release_command') as command:
                 with self.assertRaises(ValueError):

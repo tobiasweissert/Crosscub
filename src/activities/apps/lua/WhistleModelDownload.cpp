@@ -18,6 +18,8 @@
 
 namespace ink {
 const char* WhistleModelDownload::state() const {
+  // Differs per build variant.
+  // cppcheck-suppress knownConditionTrueFalse
   if (!supported()) return "unavailable";
   if (busy() && cancelled_.load()) return "cancelling";
   switch (phase_.load(std::memory_order_acquire)) {
@@ -82,6 +84,8 @@ bool WhistleModelDownload::verify(const char* path) {
   uint32_t lastYieldMs = millis();
   for (size_t off = 0; !status && off < bytes;) {
     const size_t n = bytes - off < sizeof(block) ? bytes - off : sizeof(block);
+    // Cancellation and SD state change on other tasks.
+    // cppcheck-suppress knownConditionTrueFalse
     if (interrupted() || file.read(block, n) != static_cast<int>(n)) {
       status = -1;
       break;
@@ -216,6 +220,7 @@ void WhistleModelDownload::run() {
       break;
     }
     // FAT has no atomic replace. Keep the old name until the new final has been reverified.
+    // cppcheck-suppress knownConditionTrueFalse
     if (interrupted() || !Storage.rename(partPath, finalPath)) {
       if (replacing && Storage.ready() && !Storage.exists(finalPath)) Storage.rename(backupPath, finalPath);
       failure = "SD install uncertain. Keep model files; reinsert SD and retry.";
@@ -228,7 +233,8 @@ void WhistleModelDownload::run() {
     }
     if (replacing) Storage.remove(backupPath);
   } while (false);
-  if (!publicationStarted && (discardPartial || ready || cancelled_.load()) && Storage.ready() && Storage.exists(partPath))
+  if (!publicationStarted && (discardPartial || ready || cancelled_.load()) && Storage.ready() &&
+      Storage.exists(partPath))
     Storage.remove(partPath);
   if (cancelled_.load())
     phase_.store(6, std::memory_order_release);

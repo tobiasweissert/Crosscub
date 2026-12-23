@@ -41,7 +41,7 @@ static LuaRunner* s_activeRunner = nullptr;
 #include "binding-exact.inc"
 }  // namespace ink
 extern "C" int whistle_offline_session(WhistleRead, WhistleCancel, void*, const float*, size_t, int, char*, size_t,
-                               WhistleMetrics*, const WhistleModelDirectory*) {
+                                       WhistleMetrics*, const WhistleModelDirectory*) {
   return WHISTLE_AUDIO;
 }
 int main() {

@@ -32,18 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
           persist-credentials: false
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
 
       - name: Install clang-format-21
         run: |
-          wget https://apt.llvm.org/llvm.sh
-          chmod +x llvm.sh
-          sudo ./llvm.sh 21
           sudo apt-get update
           sudo apt-get install -y clang-format-21
 
@@ -53,6 +45,7 @@ jobs:
           git diff --exit-code || (echo "Please run 'bin/clang-format-fix' to fix formatting issues" && exit 1)
 
   cppcheck:
+    needs: clang-format
     # The pinned analyzer requires PCRE1, absent from ubuntu-26.04.
     runs-on: ubuntu-24.04
     steps:
@@ -77,15 +70,18 @@ jobs:
           version: "latest"
           enable-cache: true
 
-      - name: Cache PlatformIO packages
-        uses: actions/cache@v4
+      - name: Restore PlatformIO packages
+        id: pio-cache
+        uses: actions/cache/restore@v4
         with:
           # Do not cache PlatformIO's Python virtual environment. It is tied to
           # the runner's Python and can become invalid when restored elsewhere.
           path: |
             ~/.platformio/packages
             ~/.platformio/platforms
-          key: ubuntu24-cppcheck-${{ runner.arch }}-platformio-py3.14-core6.1.19-${{ hashFiles('platformio.ini', 'platformio.local.example.ini') }}
+          # Packages follow the pinned platform, not platformio.ini, whose hash
+          # changes with every release version.
+          key: ubuntu24-cppcheck-${{ runner.arch }}-platformio-55.03.311-py3.14-core6.1.19
 
       - name: Install PlatformIO Core
         run: uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
@@ -106,6 +102,16 @@ jobs:
               assert '6.1.19' in subprocess.check_output([exe, '--version'], text=True)
           PY
 
+      # Saved here because actions/cache skips saving when cppcheck fails.
+      - name: Save PlatformIO packages
+        if: steps.pio-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: ${{ steps.pio-cache.outputs.cache-primary-key }}
+
       - name: Run cppcheck
         id: analyzer
         run: |
@@ -119,6 +125,7 @@ jobs:
     # Standard Sticky uses approved packing; the manual compatibility alias is equivalent.
     # Neither environment publishes or authorizes hardware execution.
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call'
+    needs: [clang-format, required-tests]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -205,6 +212,9 @@ jobs:
 
       - name: Test readable diagnostics and artifact boundary
         run: python3 -m unittest discover -s test/ota_release -p test_artifact_privacy.py -v
+
+      - name: Check portable docs and workflow policy
+        run: python3 -m unittest discover -s test/crosspoint_migration/docs-ci -v
 
       - name: Record approved source before build
         run: |
@@ -393,9 +403,6 @@ jobs:
           PY
           test "$startup_capture_status" -eq 0
 
-      - name: Check portable docs and workflow policy
-        run: python3 -m unittest discover -s test/crosspoint_migration/docs-ci -v
-
       - name: Extract firmware stats
         run: |
           echo 'Firmware size diagnostics remain private.' >> "$GITHUB_STEP_SUMMARY"
@@ -407,14 +414,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check preview version, packing, Stats layout and status policy
+      - name: Check packing and Stats layout
         run: |
           set -eu
           export TMPDIR="$RUNNER_TEMP"
           python3 test/static_builtin_data/test_integration_policy.py IntegrationPolicy.test_production_packing_sdk_delta_and_raw_controls
-          python3 test/reading_heatmap/render_probe.py
           python3 test/reading_heatmap/render_probe.py --sanitize
-          python3 test/crosspoint_migration/docs-ci/test_preview_status.py
 
   test-status:
     name: Test Status

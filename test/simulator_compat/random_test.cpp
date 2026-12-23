@@ -1,4 +1,5 @@
 #include <esp_random.h>
+
 #include <cassert>
 #include <cstring>
 int main() {

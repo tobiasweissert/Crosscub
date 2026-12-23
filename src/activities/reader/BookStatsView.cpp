@@ -622,8 +622,8 @@ void renderReadingHeatmapPage(GfxRenderer& renderer, const MappedInputManager* m
   if (!model.valid) y += line + 12;
   // Books use their completion dates, including records no longer in Recents.
   // Pages use accepted forward-turn dates, never a completed book's lifetime pages.
-  const auto books = ReadingActivityBooks::load(now.date, recent.activeCachePath, recent.activeCompleted,
-                                              recent.activeFinishedDate);
+  const auto books =
+      ReadingActivityBooks::load(now.date, recent.activeCachePath, recent.activeCompleted, recent.activeFinishedDate);
   const int smallLine = renderer.getLineHeight(SMALL_FONT_ID);
   const int summaryBottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - 20;
   if (w >= 400 && y + 3 * smallLine + 8 < summaryBottom) {
@@ -652,7 +652,6 @@ void renderReadingHeatmapPage(GfxRenderer& renderer, const MappedInputManager* m
   }
   const size_t countBooks = std::min(recent.count, recent.books.size());
   if (countBooks > 0 && w > 0) {
-    const int smallLine = renderer.getLineHeight(SMALL_FONT_ID);
     const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing - 20;
     const int rowH =
         std::min(120, (bottom - y - line - 8 - 8 * (static_cast<int>(countBooks) - 1)) / static_cast<int>(countBooks));
@@ -692,8 +691,7 @@ void renderReadingHeatmapPage(GfxRenderer& renderer, const MappedInputManager* m
         const auto title = renderer.truncatedText(SMALL_FONT_ID, book.title.c_str(), textW);
         renderer.drawText(SMALL_FONT_ID, textX, textY, title.c_str());
         char duration[48];
-        if (now.date.isValid() && book.startDate.isValid() &&
-            compareReadingStatsDate(book.startDate, now.date) <= 0) {
+        if (now.date.isValid() && book.startDate.isValid() && compareReadingStatsDate(book.startDate, now.date) <= 0) {
           snprintf(duration, sizeof(duration), "%.1f h / %u days", book.totalReadingSeconds / 3600.0,
                    static_cast<unsigned>(readingSpanDaysElapsed(book.startDate, now.date)));
         } else {

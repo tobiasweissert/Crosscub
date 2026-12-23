@@ -141,7 +141,8 @@ struct NotesDictation::Impl {
       self.mic.stop();
       self.stopping.store(true);
       while (self.capturing.load()) delay(1);
-      printf("[NSTT] capture=%u bytes=%u committed=%u complete=%u\n", captureStarted, unsigned(self.capturedBytes), committed, transcript.complete);
+      printf("[NSTT] capture=%u bytes=%u committed=%u complete=%u\n", captureStarted, unsigned(self.capturedBytes),
+             committed, transcript.complete);
       self.cleanupOK = self.mic.close();  // Seal even a cancelled, never-started capture before handback.
       std::fill(self.key.begin(), self.key.end(), '\0');
       self.key.clear();

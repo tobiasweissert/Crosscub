@@ -62,8 +62,10 @@ class HalFile {
   HalFile(HalFile&&) = default;
   HalFile& operator=(HalFile&&) = default;
   explicit HalFile(const char* p, bool write = false, bool append = false) : path(disk(p)) {
-    if (mounted) f.open(path, std::ios::binary | (append ? std::ios::out | std::ios::app :
-                                               write ? std::ios::out | std::ios::trunc : std::ios::in));
+    if (mounted)
+      f.open(path, std::ios::binary | (append  ? std::ios::out | std::ios::app
+                                       : write ? std::ios::out | std::ios::trunc
+                                               : std::ios::in));
   }
   explicit operator bool() const { return f.is_open() && mounted; }
   size_t size() { return fileSize(); }

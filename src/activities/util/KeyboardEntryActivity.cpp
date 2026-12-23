@@ -198,13 +198,13 @@ int KeyboardEntryActivity::snapshotVertical(size_t cursor, bool symbolLayer, int
   const int lineWidth = measureRange(s, start, end);
   int x = measureRange(s, start, static_cast<int>(cursorPos));
   if (rangeIsRtl(s, start, end)) x = lineWidth - x;
-  if (!snapshotNotes && m.keyboardCenteredText) x += (width - lineWidth) / 2;
+  if (m.keyboardCenteredText) x += (width - lineWidth) / 2;
   int target = direction < 0 ? previous : end + (endsWithNewline ? 1 : 0);
   if ((direction < 0 && start == 0) || (direction > 0 && end == static_cast<int>(s.size())))
     return static_cast<int>(cursorPos);
   const int targetEnd = lineBreakEnd(s, target, width);
   const int targetWidth = measureRange(s, target, targetEnd);
-  if (!snapshotNotes && m.keyboardCenteredText) x -= (width - targetWidth) / 2;
+  if (m.keyboardCenteredText) x -= (width - targetWidth) / 2;
   if (rangeIsRtl(s, target, targetEnd)) x = targetWidth - x;
   int before = 0;
   for (int p = target; p < targetEnd;) {
@@ -506,10 +506,12 @@ std::vector<KeyboardEntryActivity::LineGlyph> KeyboardEntryActivity::lineGlyphs(
 }
 int KeyboardEntryActivity::lineCaretX(std::string& s, int start, int end, int position) const {
   const auto glyphs = lineGlyphs(s, start, end);
-  for (const auto& g : glyphs)
-    if (g.first == position) return g.leading;
-  for (const auto& g : glyphs)
-    if (g.last == position) return g.trailing;
+  const auto first =
+      std::find_if(glyphs.begin(), glyphs.end(), [position](const auto& g) { return g.first == position; });
+  if (first != glyphs.end()) return first->leading;
+  const auto last =
+      std::find_if(glyphs.begin(), glyphs.end(), [position](const auto& g) { return g.last == position; });
+  if (last != glyphs.end()) return last->trailing;
   int nearest = 0, distance = 0x7fffffff;
   for (const auto& g : glyphs) {
     if (std::abs(g.first - position) < distance) {

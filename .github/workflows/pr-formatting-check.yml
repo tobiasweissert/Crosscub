@@ -1,7 +1,8 @@
 name: "PR Formatting"
 
 on:
-  pull_request_target:
+  # Reads only the title; GitHub blocks pull_request_target on public repositories.
+  pull_request:
     types:
       - opened
       - reopened

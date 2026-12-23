@@ -3,6 +3,7 @@
 #error "Simulator random adapter must never shadow the ESP32 implementation"
 #endif
 #include <openssl/rand.h>
+
 #include <climits>
 #include <cstddef>
 #include <cstdlib>
